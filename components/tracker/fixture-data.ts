@@ -16,7 +16,7 @@ const parts = [
 
 const snapshot: MasterSnapshot = {
   rows: parts.map(([project, company, partNo, partName, status, plan], index) => ({
-    id: `fixture-${index + 1}`,
+    id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
     project,
     company_name: company,
     vendor_code: company.toUpperCase().replace(" ", "-"),

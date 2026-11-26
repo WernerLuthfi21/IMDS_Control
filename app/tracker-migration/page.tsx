@@ -9,5 +9,5 @@ export default async function TrackerMigrationPage(){
  if(!auth.userId)redirect("/login?next=%2Ftracker-migration");
  if(auth.roleError)return <p>Unable to verify workspace permissions. Please retry or contact an administrator.</p>;
  if(!canAccessImdsTracker(auth.role))return <p>Internal workspace access required.</p>;
- return <TrackerFoundation/>;
+ return <TrackerFoundation canEdit={["admin","preparer","reviewer"].includes(auth.role || "")}/>;
 }

@@ -17,7 +17,7 @@ import { useSharedMaster, type MasterSnapshot } from "./use-shared-master";
 import type { TrackerDueDates } from "@/lib/tracker/shared-master";
 import "./tracker-workspace.css";
 
-type Props = { fixture?: { snapshot: MasterSnapshot; dueDates: TrackerDueDates } };
+type Props = { canEdit?:boolean; fixture?: { snapshot: MasterSnapshot; dueDates: TrackerDueDates } };
 
 function legacyLink(view: TrackerView, scope: TrackerScope, extra: Record<string, string> = {}) {
   const params = new URLSearchParams();
@@ -44,7 +44,7 @@ function FixtureControls() {
   </section>;
 }
 
-export function TrackerFoundation({ fixture }: Props) {
+export function TrackerFoundation({ fixture, canEdit=false }: Props) {
   const [view, setView] = useState<TrackerView>("overview");
   const [scope, setScope] = useState<TrackerScope>(emptyScope);
   const [notice, setNotice] = useState("");
@@ -138,9 +138,9 @@ export function TrackerFoundation({ fixture }: Props) {
       models={models} selected={activeScope.model} select={model => selectModel(model, false)}
       supplierList={existing("suppliers")} followUp={existing("followup")} settings={existing("settings")} supplierLink={supplierLink}
     />}
-    {readyToReadHash && view === "directory" && <TrackerDirectory fixture={Boolean(fixture)} parts={dataset.active} manage={legacyLink("directory", activeScope)}/>}
+    {readyToReadHash && view === "directory" && <TrackerDirectory canEdit={canEdit || Boolean(fixture)} fixture={Boolean(fixture)} parts={dataset.active} manage={legacyLink("directory", activeScope)}/>}
     {readyToReadHash && view === "suppliers" && !isUnavailable && <TrackerSuppliers
-      parts={dataset.active} models={models} contacts={master.snapshot!.contacts} scope={activeScope} changeScope={setScope}
+      canEdit={canEdit || Boolean(fixture)} onSaved={master.refresh} parts={dataset.active} models={models} contacts={master.snapshot!.contacts} scope={activeScope} changeScope={setScope}
       details={name=>legacyLink("suppliers",activeScope,{supplier:name,action:"supplier"})}
       reminder={name=>legacyLink("followup",activeScope,{supplier:name,action:"reminder"})}/>}
     {readyToReadHash && liveView && view !== "directory" && (view !== "suppliers" || isUnavailable) && (isUnavailable || !hasParts) && <section className="trk-panel">

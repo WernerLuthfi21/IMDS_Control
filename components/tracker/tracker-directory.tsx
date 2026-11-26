@@ -1,5 +1,7 @@
 "use client";
 
+import { DirectoryImport } from "./directory-import";
+import { DirectoryEditor } from "./directory-editor";
 import { useEffect, useState } from "react";
 import { findEntry, STRATA, type Directory } from "@/lib/followup/directory";
 import {
@@ -28,14 +30,17 @@ export function TrackerDirectory({
   fixture,
   parts,
   manage,
+  canEdit,
 }: {
   fixture: boolean;
   parts: TrackerPart[];
   manage: string;
+  canEdit: boolean;
 }) {
   const [directory, setDirectory] = useState<TrackerDirectoryData | null>(
     fixture ? sample : null,
   );
+  const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("Suppliers");
   const [query, setQuery] = useState("");
@@ -50,7 +55,8 @@ export function TrackerDirectory({
         signal: controller.signal,
       });
       if (!response.ok) throw new Error("Could not load the shared directory.");
-      const { exists, value } = await response.json();
+      const { exists, value, version } = await response.json();
+      setVersion(version ?? 0);
       const local: TrackerDirectoryData =
         JSON.parse(localStorage.getItem("imds-directory") || "{}") || {};
       const shared: TrackerDirectoryData = exists && value ? value : {};
@@ -79,7 +85,7 @@ export function TrackerDirectory({
   }, [fixture]);
   const companies = new Map<string, string>();
   parts.forEach((p) => {
-    if (!companies.has(p.company)) companies.set(p.company, p.vendorCode);
+    if (!companies.get(p.company)) companies.set(p.company, p.vendorCode);
   });
   const matches = Array.from(companies, ([company, code]) => ({
     company,
@@ -97,6 +103,39 @@ export function TrackerDirectory({
     )
     .sort((a, b) => a[1].name.localeCompare(b[1].name));
   const entry = entries.find(([k]) => k === selection)?.[1] ?? entries[0]?.[1];
+  async function saveDirectory(next: TrackerDirectoryData) {
+    if (!canEdit) throw new Error("Workspace edit permission is required.");
+    let nextVersion = version + 1;
+    if (!fixture) {
+      const response = await fetch("/api/imds-master/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          key: "directory",
+          baseVersion: version,
+          value: { ...next, v: 1 },
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok)
+        throw new Error(result.error || "Could not save the shared directory.");
+      nextVersion = result.version;
+      try {
+        localStorage.setItem(
+          "imds-directory",
+          JSON.stringify({ ...next, v: 1 }),
+        );
+        localStorage.setItem("imds-dir-srv-version", String(nextVersion));
+        localStorage.removeItem("imds-dir-dirty");
+      } catch {
+        setError(
+          "Saved to the shared directory. Browser storage is unavailable.",
+        );
+      }
+    }
+    setVersion(nextVersion);
+    setDirectory(next);
+  }
   async function download(format: "xlsx" | "json") {
     if (!directory) return;
     try {
@@ -167,6 +206,37 @@ export function TrackerDirectory({
                 {entry ? (
                   <section>
                     <h2>{entry.name}</h2>
+                    {canEdit && (
+                      <DirectoryEditor
+                        key={entry.name}
+                        entry={entry}
+                        save={async (updated) => {
+                          const key = entries.find(
+                            ([, item]) => item === entry,
+                          )?.[0];
+                          if (!key)
+                            throw new Error(
+                              "The selected supplier is unavailable.",
+                            );
+                          const buyers = { ...directory.buyers },
+                            buyer = updated.f?.buyer;
+                          if (buyer && !buyers[buyer]) {
+                            const hit = Object.entries(buyers).find(
+                              ([short, b]) =>
+                                short.toLowerCase() === buyer.toLowerCase() ||
+                                b.full?.toLowerCase() === buyer.toLowerCase(),
+                            );
+                            if (hit) updated.f!.buyer = hit[0];
+                            else buyers[buyer] = {};
+                          }
+                          await saveDirectory({
+                            ...directory,
+                            buyers,
+                            entries: { ...directory.entries, [key]: updated },
+                          });
+                        }}
+                      />
+                    )}
                     <p>
                       {[entry.code, entry.f?.buyer].filter(Boolean).join(" · ")}
                     </p>
@@ -267,10 +337,13 @@ export function TrackerDirectory({
           </button>
         </div>
       )}
+      {canEdit && directory && (
+        <DirectoryImport data={directory} save={saveDirectory} />
+      )}
       {directory && error && <p role="alert">{error}</p>}
       {!fixture && (
         <a className="btn" href={manage}>
-          Edit contacts, import or export directory
+          Open existing Directory (.xls import and sync)
         </a>
       )}
     </>

@@ -135,3 +135,49 @@ for (const theme of ["light","dark"] as const) {
     await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   });
 }
+
+test("supplier mutations retain duplicate master IDs and require confirmation",async ({page,context})=>{
+  await serveLegacyFixture(context);
+  const calls: unknown[]=[];
+  await page.route("**/api/imds-master/part-ops",route=>{
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.goto("/tracker-migration/fixture#suppliers");
+  await page.getByRole("button",{name:"Fixture Seals",exact:true}).click();
+  await page.getByRole("checkbox",{name:"Select FIX-201"}).check();
+  await page.getByRole("button",{name:"Move to Check",exact:true}).click();
+  const form=page.getByRole("dialog",{name:/Move to Check/});
+  await form.getByRole("button",{name:"Cancel"}).click();
+  expect(calls).toHaveLength(0);
+  await page.getByRole("button",{name:"Move to Check",exact:true}).click();
+  await form.getByRole("button",{name:"Move to Check"}).click();
+  await expect.poll(()=>calls.length).toBe(1);
+  expect(calls[0]).toEqual({action:"to-check",ids:trackerFixture.snapshot.rows.slice(2,4).map(r=>r.id),reason:"Supplier says this part is not theirs"});
+});
+
+test("directory keeps manually edited contacts through workbook import and backup restore", async ({page,context})=>{
+  await serveLegacyFixture(context);
+  await page.goto("/tracker-migration/fixture#directory");
+  await page.getByRole("button",{name:"Edit contact details"}).click();
+  const editor=page.getByRole("dialog");
+  await editor.getByRole("group",{name:"IMDS PIC 1",exact:true}).getByLabel("Email",{exact:true}).fill("manual@example.invalid");
+  await editor.getByRole("button",{name:"Save contact details"}).click();
+  await expect(page.getByText("manual@example.invalid",{exact:true})).toBeVisible();
+  const workbook=new Workbook();
+  const sheet=workbook.addWorksheet("ALL SUPPLIER");
+  sheet.addRows([["","","","PIC IMDS"],["Company name","Vendor code","President Director Name","Name","Position","Email","Phone"],["Fixture Seals","FIXTURE-SEALS","Sample Director","Imported PIC","Engineer","import@example.invalid",""]]);
+  await page.getByText("Import / update files",{exact:true}).click();
+  await page.getByLabel("Supplier database or PUD buyer list").setInputFiles({name:"source.xlsx",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",buffer:Buffer.from(await workbook.xlsx.writeBuffer())});
+  await expect(page.getByRole("status").filter({hasText:"Imported source.xlsx"})).toBeVisible();
+  const backupEvent=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Download backup"}).click();
+  const file=await backupEvent;
+  const path=(await file.path())!;
+  const backup=JSON.parse(readFileSync(path,"utf8"));
+  expect(backup.entries["FIXTURE SEALS"].f).toMatchObject({pic1_email:"manual@example.invalid",pic1_name:"Imported PIC",pd_name:"Sample Director"});
+  expect(backup.entries["FIXTURE SEALS"].m.pic1_email).toBe(1);
+  await page.getByLabel("Restore backup / update file").setInputFiles({name:"backup.json",mimeType:"application/json",buffer:readFileSync(path)});
+  await page.getByRole("button",{name:"Replace",exact:true}).click();
+  await expect(page.getByText("Directory updated.",{exact:true})).toBeVisible();
+});

@@ -82,6 +82,7 @@ export type TrackerPart = {
   targetDate: Date | null;
   pastDue: boolean;
   sourceCount: number;
+  sourceIds: string[];
   source: MasterRow;
 };
 
@@ -117,11 +118,12 @@ export function buildTrackerDataset(rows: readonly MasterRow[], now = new Date()
       grouped.set(key, {
         model, modelRaw, company, partNo, partName, status, statusRaw, targetDate,
         vendorCode: trackerCell(source.vendor_code), masterId: trackerCell(source.id),
-        pastDue: false, sourceCount: 1, source
+        pastDue: false, sourceCount: 1, sourceIds: [trackerCell(source.id)].filter(Boolean), source
       });
       return;
     }
     part.sourceCount++;
+    if (trackerCell(source.id)) part.sourceIds.push(trackerCell(source.id));
     if (statusRanks[status] > statusRanks[part.status]) part.status = status;
     if (targetDate && (!part.targetDate || targetDate < part.targetDate)) part.targetDate = targetDate;
     if (!part.partName && partName) part.partName = partName;

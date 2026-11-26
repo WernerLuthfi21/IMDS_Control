@@ -1,5 +1,6 @@
 "use client";
 
+import { TrackerPartActions } from "./tracker-part-actions";
 import { useEffect, useRef, useState } from "react";
 import {
   aggregateSuppliers,
@@ -17,6 +18,8 @@ import type { MasterContact } from "./use-shared-master";
 import { ModelChips, PartCounts, SubmissionBar } from "./tracker-progress";
 
 type Props = {
+  canEdit: boolean;
+  onSaved: () => void;
   parts: TrackerPart[];
   models: TrackerModel[];
   contacts: MasterContact[];
@@ -81,9 +84,12 @@ export function TrackerSuppliers({
   contacts,
   scope,
   changeScope,
+  canEdit,
+  onSaved,
   details,
   reminder,
 }: Props) {
+  const [picked, setPicked] = useState<string[]>([]);
   const [sort, setSort] = useState<Sort>("supplier");
   const [selected, setSelected] = useState("");
   useEffect(() => {
@@ -251,6 +257,7 @@ export function TrackerSuppliers({
                         aria-haspopup="dialog"
                         onClick={() => {
                           setPartFilter("");
+                          setPicked([]);
                           setSelected(s.company);
                         }}
                       >
@@ -295,7 +302,9 @@ export function TrackerSuppliers({
         ref={dialog}
         className="trk-supplier-dialog"
         aria-labelledby="trk-supplier-title"
-        onClose={() => setSelected("")}
+        onClose={(event) => {
+          if (event.target === event.currentTarget) setSelected("");
+        }}
       >
         {supplier && (
           <>
@@ -321,6 +330,27 @@ export function TrackerSuppliers({
                 ))}
               </select>
             </label>
+            {canEdit && (
+              <TrackerPartActions
+                selected={supplier.parts.filter((p) =>
+                  picked.includes(p.masterId),
+                )}
+                actions={[
+                  "set-target",
+                  "to-check",
+                  "stop-run",
+                  "reassign",
+                  "renumber",
+                ]}
+                models={models}
+                parts={parts}
+                contacts={contacts}
+                onSaved={() => {
+                  setPicked([]);
+                  onSaved();
+                }}
+              />
+            )}
             <div className="trk-table-wrap">
               <table className="trk-table">
                 <thead>
@@ -341,7 +371,23 @@ export function TrackerSuppliers({
                     .filter((p) => !partFilter || p.status === partFilter)
                     .map((p, i) => (
                       <tr key={p.masterId || i}>
-                        <th>{p.partNo || "—"}</th>
+                        <th>
+                          {canEdit && (
+                            <input
+                              type="checkbox"
+                              aria-label={"Select " + p.partNo}
+                              checked={picked.includes(p.masterId)}
+                              onChange={(e) =>
+                                setPicked((ids) =>
+                                  e.target.checked
+                                    ? [...ids, p.masterId]
+                                    : ids.filter((id) => id !== p.masterId),
+                                )
+                              }
+                            />
+                          )}{" "}
+                          {p.partNo || "—"}
+                        </th>
                         <td>{p.partName}</td>
                         <td>{models.find((m) => m.key === p.model)?.label}</td>
                         <td>{partStatuses[p.status].label}</td>
