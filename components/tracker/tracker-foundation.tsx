@@ -9,6 +9,8 @@ import {
 } from "@/lib/tracker/shared-master";
 import { trackerViews, trackerViewFromHash, type TrackerView } from "./foundation-state";
 import { TrackerSuppliers } from "./tracker-suppliers";
+import { TrackerReports } from "./tracker-reports";
+import { TrackerCheck } from "./tracker-check";
 import { TrackerDirectory } from "./tracker-directory";
 import { TrackerModels } from "./tracker-models";
 import { TrackerOverview } from "./tracker-overview";
@@ -109,7 +111,7 @@ export function TrackerFoundation({ fixture, canEdit=false }: Props) {
     return fixture ? "#" + target : legacyLink(target, activeScope, extra);
   }
   const supplierLink = (name: string) => existing("suppliers", { supplier: name, action: "supplier" });
-  const liveView = view === "overview" || view === "models" || view === "directory" || view === "suppliers";
+  const liveView = view === "overview" || view === "models" || view === "reports" || view === "check" || view === "directory" || view === "suppliers";
   const isUnavailable = !master.snapshot || master.state === "restricted";
   const hasParts = dataset.active.length > 0;
 
@@ -138,12 +140,14 @@ export function TrackerFoundation({ fixture, canEdit=false }: Props) {
       models={models} selected={activeScope.model} select={model => selectModel(model, false)}
       supplierList={existing("suppliers")} followUp={existing("followup")} settings={existing("settings")} supplierLink={supplierLink}
     />}
+    {readyToReadHash && view === "reports" && !isUnavailable && <TrackerReports models={models} parts={dataset.all} duplicates={dataset.duplicates} rawCount={dataset.rawCount} checks={dataset.checks.length} fixture={Boolean(fixture)} update={storage.updateModel} executive={legacyLink("reports",emptyScope,{action:"executive-report"})} supplierReport={name=>legacyLink("reports",emptyScope,{action:"supplier-report",supplier:name})}/>}
+    {readyToReadHash && view === "check" && !isUnavailable && <TrackerCheck checks={dataset.checks} stopped={dataset.stopped} all={dataset.all} models={models} contacts={master.snapshot!.contacts} fixture={Boolean(fixture)} canEdit={canEdit || Boolean(fixture)} refresh={master.refresh}/>}
     {readyToReadHash && view === "directory" && <TrackerDirectory canEdit={canEdit || Boolean(fixture)} fixture={Boolean(fixture)} parts={dataset.active} manage={legacyLink("directory", activeScope)}/>}
     {readyToReadHash && view === "suppliers" && !isUnavailable && <TrackerSuppliers
       canEdit={canEdit || Boolean(fixture)} onSaved={master.refresh} parts={dataset.active} models={models} contacts={master.snapshot!.contacts} scope={activeScope} changeScope={setScope}
       details={name=>legacyLink("suppliers",activeScope,{supplier:name,action:"supplier"})}
       reminder={name=>legacyLink("followup",activeScope,{supplier:name,action:"reminder"})}/>}
-    {readyToReadHash && liveView && view !== "directory" && (view !== "suppliers" || isUnavailable) && (isUnavailable || !hasParts) && <section className="trk-panel">
+    {readyToReadHash && liveView && view !== "directory" && (!["suppliers","check","reports"].includes(view) || isUnavailable) && (isUnavailable || !hasParts) && <section className="trk-panel">
       <h1>{view === "overview" ? "IMDS Tracker" : current.label}</h1>
       {!isUnavailable && <><h2>No part list yet</h2><p>Upload the IMDS Remaining master in Settings.</p>
         {!fixture && <div><a className="btn btn-primary" href={existing("settings")}>Upload master</a></div>}</>}

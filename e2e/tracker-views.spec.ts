@@ -181,3 +181,31 @@ test("directory keeps manually edited contacts through workbook import and backu
   await page.getByRole("button",{name:"Replace",exact:true}).click();
   await expect(page.getByText("Directory updated.",{exact:true})).toBeVisible();
 });
+
+for(const theme of ["light","dark"] as const){
+  test(`Tracker 9C compares Check and Reports in ${theme}`,async({page,context},info)=>{
+    await serveLegacyFixture(context);
+    await context.addInitScript(t=>{localStorage.setItem("imds-theme",t);localStorage.setItem("imds-tracker-theme",t);},theme);
+    await page.setViewportSize({width:1440,height:1000});
+    await page.goto("/imds-tracker#check");
+    await expect(page.locator(".ck-id").first()).toContainText("FIX-203");
+    await page.screenshot({path:info.outputPath(`legacy-check-${theme}.png`),fullPage:true});
+    await page.goto("/imds-tracker#reports");
+    await expect(page.locator("#validation-sub")).toContainText("10 source rows");
+    const summary=await page.locator("#validation-sub").innerText();
+    await page.screenshot({path:info.outputPath(`legacy-reports-${theme}.png`),fullPage:true});
+    await page.goto("/tracker-migration/fixture#check");
+    await expect(page.getByRole("heading",{name:"FIX-203"})).toBeVisible();
+    await page.screenshot({path:info.outputPath(`react-check-${theme}.png`),fullPage:true});
+    await page.getByRole("button",{name:/Stop run log/}).click();
+    await expect(page.getByRole("table",{name:"Stop run log, newest first"})).toContainText("FIX-303");
+    await page.goto("/tracker-migration/fixture#reports");
+    await expect(page.getByText(summary,{exact:true})).toBeVisible();
+    await page.getByText(/duplicate part groups/).click();
+    await expect(page.getByText(/FIX-201 · 2 source rows/)).toBeVisible();
+    await page.screenshot({path:info.outputPath(`react-reports-${theme}.png`),fullPage:true});
+    await page.getByLabel("Priority suppliers listed").selectOption("50");
+    await page.reload();
+    await expect(page.getByLabel("Priority suppliers listed")).toHaveValue("50");
+  });
+}

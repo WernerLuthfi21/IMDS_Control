@@ -62,3 +62,7 @@ The protected preview now renders the Suppliers list, model/supplier/urgency and
 Supplier mutations, clarification-file processing, supplier PDF, Directory import, restore and contact editing still open the canonical Tracker. Native write parity, source-file comparisons and the remaining Stage 9 batches remain open. Neither the production route nor the communication configuration changes in this checkpoint.
 
 The next 9B increment adds confirmed part actions for target date, Check, Stop run, supplier/model reassignment and renumbering. The existing API checks permissions and identifiers. The migration carries every underlying master ID when a displayed part represents multiple source rows. Directory now offers versioned contact edits, import of XLSX/XLSM supplier and buyer workbooks, backup restore and update-file merge. The original binary XLS importer, clarification file, supplier report generation and other legacy-only actions remain accessible. [Synthetic evidence](evidence/tracker-stage-9b/README.md).
+
+### Stage 9C continuation
+
+The preview reads the existing Check log, lists pending and imported stopped parts, and uses the existing authorized part operations for resolve, bulk stop and restore. Reports shows consolidation counts, duplicate details, report sorting and model display settings. The final PDF generation uses the existing legacy renderer. The two-theme Chromium comparison checks the pending part, stopped part, exact validation summary, duplicate detail and retained report preference. [Screenshots](evidence/tracker-stage-9c/).

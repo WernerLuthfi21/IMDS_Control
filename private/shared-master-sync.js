@@ -175,6 +175,13 @@
       });
       var action = params.get("action");
       if (action === "recap-email") { window.__imdsEmailRecap(); return; }
+      if (action === "supplier-report") {
+        go("reports");
+        var select = document.getElementById("r-supplier");
+        var option = Array.from(select.options).find(function (item) { return item.value.toUpperCase() === q; });
+        if (option) { select.value = option.value; document.querySelector("[data-action='report-supplier-pdf']")?.focus(); }
+        return;
+      }
       if (action === "executive-report") {
         go("reports");
         window.setTimeout(function () { document.querySelector("#view-reports [data-action='pdf-summary']")?.focus(); }, 120);

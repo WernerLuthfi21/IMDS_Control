@@ -31,7 +31,7 @@ export function useTrackerStorage(fixture: boolean) {
   const [storageReady, setStorageReady] = useState(false);
   useEffect(() => {
     function sync() {
-      const models = load(modelKey);
+      const models = load(fixture ? modelKey+"-fixture" : modelKey);
       setPreferences(models && typeof models === "object" && !Array.isArray(models) ? models as ModelPreferences : {});
       setRecaps(loadRecaps(key));
       setStorageReady(true);
@@ -39,7 +39,7 @@ export function useTrackerStorage(fixture: boolean) {
     sync();
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, [key]);
+  }, [key,fixture]);
 
   function saveRecap(models: TrackerModel[], manual: boolean) {
     const recaps = loadRecaps(key);
@@ -60,5 +60,14 @@ export function useTrackerStorage(fixture: boolean) {
     return true;
   }
 
-  return { preferences, recaps, storageReady, saveRecap };
+  function updateModel(model:string,patch:ModelPreferences[string]){
+    const name=fixture?modelKey+"-fixture":modelKey;
+    const previous=load(name) as ModelPreferences|null;
+    const next={...previous,[model]:{...previous?.[model],...patch}};
+    try{localStorage.setItem(name,JSON.stringify(next));setPreferences(next);return true;}catch{return false;}
+  }
+  function clearRecaps(){
+    try{localStorage.removeItem(key);setRecaps([]);return true;}catch{return false;}
+  }
+  return { preferences, recaps, storageReady, saveRecap,updateModel,clearRecaps };
 }

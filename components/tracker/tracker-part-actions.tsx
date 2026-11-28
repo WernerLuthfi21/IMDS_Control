@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import {
   RESOLVE_STATUSES,
   validate,
@@ -49,6 +49,8 @@ export function TrackerPartActions({
   const [action, setAction] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const titleId=useId();
+  const companiesId=useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
   const subject =
@@ -146,7 +148,7 @@ export function TrackerPartActions({
       <dialog
         ref={dialog}
         className="trk-action-dialog"
-        aria-labelledby="trk-part-action-title"
+        aria-labelledby={titleId}
         onCancel={(e) => {
           if (busy) e.preventDefault();
         }}
@@ -154,7 +156,7 @@ export function TrackerPartActions({
       >
         {action && (
           <form key={action} onSubmit={apply}>
-            <h2 id="trk-part-action-title">
+            <h2 id={titleId}>
               {labels[action]} · {subject}
             </h2>
             {action === "to-check" && (
@@ -190,11 +192,11 @@ export function TrackerPartActions({
                   Correct supplier
                   <input
                     name="company"
-                    list="trk-part-companies"
+                    list={companiesId}
                     placeholder={selected[0]?.company}
                   />
                 </label>
-                <datalist id="trk-part-companies">
+                <datalist id={companiesId}>
                   {[...new Set(parts.map((p) => p.company))].map((name) => (
                     <option key={name} value={name} />
                   ))}
@@ -217,7 +219,7 @@ export function TrackerPartActions({
             {action === "resolve" && (
               <label>
                 Status
-                <select name="status">
+                <select name="status"><option value="">Use previous status</option>
                   {RESOLVE_STATUSES.map((s) => (
                     <option key={s}>{s}</option>
                   ))}
