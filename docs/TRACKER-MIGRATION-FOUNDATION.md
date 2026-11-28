@@ -66,3 +66,7 @@ The next 9B increment adds confirmed part actions for target date, Check, Stop r
 ### Stage 9C continuation
 
 The preview reads the existing Check log, lists pending and imported stopped parts, and uses the existing authorized part operations for resolve, bulk stop and restore. Reports shows consolidation counts, duplicate details, report sorting and model display settings. The final PDF generation uses the existing legacy renderer. The two-theme Chromium comparison checks the pending part, stopped part, exact validation summary, duplicate detail and retained report preference. [Screenshots](evidence/tracker-stage-9c/).
+
+### Stage 9D continuation
+
+History uses the existing daily/manual recap records, weekly comparison, streak, 24-point chart, recap table and confirmed clear action. Model settings reuse the report display controls and existing versioned deadline endpoint. Workbook mapping, local file handles and Microsoft reconnection continue in the existing Tracker. Chromium confirms recap and model visibility persistence in both themes. [Screenshots](evidence/tracker-stage-9d/).

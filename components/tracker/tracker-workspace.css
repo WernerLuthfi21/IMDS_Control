@@ -299,3 +299,4 @@
 .trk-action-dialog { color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-3); padding: var(--s-5); width: min(32rem, 92vw); }
 .trk-action-dialog form { display: grid; gap: var(--s-3); }
 .trk-action-dialog::backdrop { background: var(--scrim); }
+.trk-history-chart { width: 100%; display: block; fill: var(--muted); font-size: 12px; }

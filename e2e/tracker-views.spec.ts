@@ -209,3 +209,25 @@ for(const theme of ["light","dark"] as const){
     await expect(page.getByLabel("Priority suppliers listed")).toHaveValue("50");
   });
 }
+
+for(const theme of ["light","dark"] as const){
+  test(`Tracker 9D history and model settings in ${theme}`,async({page,context},info)=>{
+    await serveLegacyFixture(context);
+    await context.addInitScript(t=>{localStorage.setItem("imds-theme",t);localStorage.setItem("imds-tracker-theme",t);},theme);
+    await page.setViewportSize({width:1440,height:1000});
+    await page.goto("/tracker-migration/fixture#history");
+    const recaps=page.getByRole("table",{name:"Saved recaps, newest first"});
+    await expect(recaps).toContainText("57%");
+    await page.getByRole("button",{name:"Save recap now"}).click();
+    await expect(recaps).toContainText("Manual");
+    await page.reload();
+    await expect(recaps).toContainText("Manual");
+    await page.screenshot({path:info.outputPath(`react-history-${theme}.png`),fullPage:true});
+    await page.goto("/tracker-migration/fixture#settings");
+    await page.getByRole("tab",{name:/Models & deadlines/}).click();
+    await page.getByLabel("Show SYNTH-01 in the dashboard").uncheck();
+    await page.screenshot({path:info.outputPath(`react-settings-${theme}.png`),fullPage:true});
+    await page.goto("/tracker-migration/fixture#models");
+    await expect(page.locator(".trk-model-tile").filter({hasText:"SYNTH-01"})).toHaveCount(0);
+  });
+}
