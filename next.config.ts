@@ -5,6 +5,11 @@ const dev = process.env.NODE_ENV !== "production";
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const nextConfig: NextConfig = {
   output: "standalone",
+  turbopack: {rules:{"imds-tracker.html":{loaders:["./scripts/tracker-report-loader.cjs"],as:"*.js"}}},
+  webpack(config) {
+    config.module.rules.push({test:/imds-tracker\.html$/,use:[require.resolve("./scripts/tracker-report-loader.cjs")]});
+    return config;
+  },
   serverExternalPackages: ["exceljs"],
   poweredByHeader: false,
   outputFileTracingIncludes: { "/imds-tracker": ["./private/imds-tracker.html", "./private/shared-master-sync.js"] },

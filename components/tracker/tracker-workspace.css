@@ -300,3 +300,4 @@
 .trk-action-dialog form { display: grid; gap: var(--s-3); }
 .trk-action-dialog::backdrop { background: var(--scrim); }
 .trk-history-chart { width: 100%; display: block; fill: var(--muted); font-size: 12px; }
+.trk-email-body { white-space: pre-wrap; overflow-wrap: anywhere; }

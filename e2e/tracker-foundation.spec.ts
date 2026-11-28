@@ -17,7 +17,7 @@ for(const theme of ["light","dark"] as const){
   await page.getByLabel("Tracker appearance").selectOption(theme==="dark"?"light":"dark");
   await expect(page.locator("html")).toHaveAttribute("data-tracker-theme",theme==="dark"?"light":"dark");
   await expect(page.getByLabel("Message preview")).toHaveValue("Keep this draft");
-  await page.getByRole("tab",{name:/Data source/}).click();
+  await page.getByRole("tablist",{name:"Fixture sections"}).getByRole("tab",{name:/Data source/}).click();
   await page.getByRole("button",{name:"Open confirmation"}).click();
   await expect(page.getByRole("dialog",{name:"Fixture confirmation"})).toBeVisible();
   await page.keyboard.press("Escape");

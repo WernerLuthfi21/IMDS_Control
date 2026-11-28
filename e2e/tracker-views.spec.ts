@@ -231,3 +231,74 @@ for(const theme of ["light","dark"] as const){
     await expect(page.locator(".trk-model-tile").filter({hasText:"SYNTH-01"})).toHaveCount(0);
   });
 }
+
+for(const theme of ["light","dark"] as const){
+  test(`Tracker 9E configuration, supplier preview and attachment library in ${theme}`,async({page,context},info)=>{
+    await serveLegacyFixture(context);
+    await context.addInitScript(t=>{localStorage.setItem("imds-theme",t);localStorage.setItem("imds-tracker-theme",t);},theme);
+    await page.setViewportSize({width:1440,height:1000});
+    await page.goto("/tracker-migration/fixture#followup");
+    await page.getByRole("tab",{name:/Compose email/}).click();
+    await page.getByRole("combobox",{name:"Supplier",exact:true}).selectOption("Fixture Seals");
+    await expect(page.getByRole("heading",{name:"Message preview"})).toBeVisible();
+    await expect(page.getByRole("link",{name:"Open existing composer for Fixture Seals"})).toHaveAttribute("href",/supplier=Fixture\+Seals/);
+    await page.getByRole("tab",{name:/Templates & rules/}).click();
+    await page.getByLabel("Subject",{exact:true}).fill("Synthetic request {supplier}");
+    await page.getByRole("tab",{name:/Automatic/}).click();
+    await page.getByRole("button",{name:"Add automation"}).click();
+    await page.getByRole("tabpanel",{name:/Automatic/}).getByRole("textbox",{name:"Name",exact:true}).fill("Synthetic paused schedule");
+    await expect(page.getByLabel("Enabled",{exact:true})).not.toBeChecked();
+    await page.getByRole("button",{name:"Save configuration"}).click();
+    await expect(page.getByText("Synthetic paused schedule",{exact:true})).toBeVisible();
+    await page.getByRole("tab",{name:/Templates & rules/}).click();
+    await expect(page.getByLabel("Subject",{exact:true})).toHaveValue("Synthetic request {supplier}");
+    await page.getByRole("button",{name:"Save templates"}).click();
+    await page.screenshot({path:info.outputPath(`react-templates-${theme}.png`),fullPage:true});
+    await page.getByRole("tab",{name:/Attachments/}).click();
+    await page.getByLabel("Add attachment").setInputFiles({name:"synthetic.txt",mimeType:"text/plain",buffer:Buffer.from("Synthetic fixture.")});
+    await expect(page.getByText("synthetic.txt",{exact:true})).toBeVisible();
+  });
+}
+
+test("Reports downloads the executive and supplier PDFs from React",async({page,context},info)=>{
+  await serveLegacyFixture(context);
+  const originalLibs=process.env.TRACKER_PDF_COMPARISON_LIBS;
+  if(originalLibs){
+    for(const [url,file] of [["**/jspdf.umd.min.js","jspdf.js"],["**/jspdf.plugin.autotable.min.js","autotable.js"]]){
+      await context.route(url,route=>route.fulfill({contentType:"application/javascript",body:readFileSync(originalLibs+"/"+file)}));
+    }
+    await page.goto("/imds-tracker#reports");
+    await expect(page.locator("#validation-sub")).toContainText("10 source rows");
+    await page.locator("#r-supplier").selectOption("Fixture Seals");
+    for(const [kind,selector] of [["executive","pdf-summary"],["supplier","report-supplier-pdf"]]){
+      const ready=page.waitForEvent("download");
+      await page.locator('#view-reports [data-action="'+selector+'"]').click();
+      await (await ready).saveAs(info.outputPath("legacy-"+kind+".pdf"));
+    }
+  }
+  await page.goto("/tracker-migration/fixture#reports");
+  await page.getByRole("combobox",{name:"Supplier",exact:true}).selectOption("Fixture Seals");
+  for(const kind of ["executive","supplier"]){
+    const ready=page.waitForEvent("download",{timeout:15000});
+    await page.getByRole("button",{name:"Download "+kind+" PDF"}).click();
+    const result=await ready;
+    const path=info.outputPath("react-"+kind+".pdf");
+    await result.saveAs(path);
+    expect(readFileSync(path).subarray(0,5).toString()).toBe("%PDF-");
+  }
+});
+
+test("reviewing a supplier draft retains the edited message and never dispatches",async({page,context})=>{
+  await serveLegacyFixture(context);
+  const dispatch:string[]=[];
+  page.on("request",r=>{if(r.method()==="POST" && r.url().endsWith("/followups"))dispatch.push(r.url());});
+  await page.goto("/tracker-migration/fixture#followup");
+  await page.getByRole("tab",{name:/Compose email/}).click();
+  await page.getByRole("combobox",{name:"Supplier",exact:true}).selectOption("Fixture Seals");
+  await page.getByLabel("Draft subject").fill("Synthetic scoped draft");
+  await page.getByLabel("Draft body").fill("Please review the selected fixture part.");
+  await page.getByRole("link",{name:"Open existing composer for Fixture Seals"}).click();
+  await expect(page.locator(".fu-sub:visible")).toHaveValue("Synthetic scoped draft");
+  await expect(page.locator(".fu-msg:visible")).toHaveValue("Please review the selected fixture part.");
+  expect(dispatch).toEqual([]);
+});

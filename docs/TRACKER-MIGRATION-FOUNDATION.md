@@ -70,3 +70,11 @@ The preview reads the existing Check log, lists pending and imported stopped par
 ### Stage 9D continuation
 
 History uses the existing daily/manual recap records, weekly comparison, streak, 24-point chart, recap table and confirmed clear action. Model settings reuse the report display controls and existing versioned deadline endpoint. Workbook mapping, local file handles and Microsoft reconnection continue in the existing Tracker. Chromium confirms recap and model visibility persistence in both themes. [Screenshots](evidence/tracker-stage-9d/).
+
+### Stage 9E continuation and report export update
+
+All nine primary views now render from the React preview. The Follow-up queues include overdue, outstanding, no target date, submission plans and model deadlines. The email preview reuses the existing template renderer. An explicit review action transfers a single supplier draft to the original authenticated composer in the same tab, applies edits only when the master ID list matches, and leaves recipient resolution, final review and provider submission with the original workflow. Template content, schedule configuration and attachment-library management use the existing authorized APIs. Production communication was not exercised. [Light and Dark captures](evidence/tracker-stage-9e/).
+
+Reports now generates executive and supplier PDFs directly in React using the standalone Tracker's drawing routines. The standalone source remains independently usable. [Original and React sample PDFs with comparison results](evidence/tracker-stage-9c/pdf/README.md).
+
+Remaining parity work includes every source connection and file-handle recovery, binary XLS intake, clarification-file processing, detailed per-part interactions, full native recipient/attachment review and dispatch, richer scheduler fields and attachment replacement. Role-policy, accessibility and responsive coverage still require the full Stage 11 matrix. Keep the protected legacy route canonical. Stage 10 remains separately scoped.

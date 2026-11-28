@@ -83,6 +83,7 @@ export type TrackerPart = {
   pastDue: boolean;
   sourceCount: number;
   sourceIds: string[];
+  promiseDate:string;
   source: MasterRow;
 };
 
@@ -118,11 +119,12 @@ export function buildTrackerDataset(rows: readonly MasterRow[], now = new Date()
       grouped.set(key, {
         model, modelRaw, company, partNo, partName, status, statusRaw, targetDate,
         vendorCode: trackerCell(source.vendor_code), masterId: trackerCell(source.id),
-        pastDue: false, sourceCount: 1, sourceIds: [trackerCell(source.id)].filter(Boolean), source
+        pastDue: false, sourceCount: 1, promiseDate:trackerCell(source.supplier_promise_date), sourceIds: [trackerCell(source.id)].filter(Boolean), source
       });
       return;
     }
     part.sourceCount++;
+    if(!part.promiseDate)part.promiseDate=trackerCell(source.supplier_promise_date);
     if (trackerCell(source.id)) part.sourceIds.push(trackerCell(source.id));
     if (statusRanks[status] > statusRanks[part.status]) part.status = status;
     if (targetDate && (!part.targetDate || targetDate < part.targetDate)) part.targetDate = targetDate;
