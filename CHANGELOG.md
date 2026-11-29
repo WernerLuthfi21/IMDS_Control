@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-11-29 · Miko 3D
+
+- Judgement: Miko is now the rigged 3D model (`public/miko/miko.glb`, 4 clips) in the Auto-judge card and Miko's judgement table. Mood picks the clip (Idle, LookAround, TailWag), the head follows the pointer, a tap waves. The SVG Miko stays as the loading, no-WebGL and error fallback; reduced motion draws one resting frame; animation pauses off screen.
+- three.js, @react-three/fiber and @react-three/drei load only on the client, in a separate chunk. CSP `connect-src` allows `blob:` so the textures embedded in the model can be read.
 ## 2026-11-29
 
 ### Part status by hand and WhatsApp blast (Tracker)
