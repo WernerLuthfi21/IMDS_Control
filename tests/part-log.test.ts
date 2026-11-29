@@ -94,3 +94,35 @@ describe("reassign (wrong supplier or model, part stays in the tracker)", () => 
   });
 });
 
+
+describe("status set by hand (FIXTURE)", () => {
+  const empty: PartLog = { checks: {}, events: [] };
+  const now = new Date("2026-11-29T05:00:00Z");
+  it("accepts only the four manual statuses", () => {
+    expect(validate("set-status", [A], { status: "accepted" })).toBeNull();
+    expect(validate("set-status", [A], { status: "CHECK" })).toMatch(/Choose/);
+    expect(validate("set-status", [A], {})).toMatch(/Choose/);
+  });
+  it("writes the status, keeps it as a manual override and logs before / after", () => {
+    const p = planPartOps("set-status", [row(A)], empty, { status: "rejected" }, "u@fixture.test", now);
+    expect(p.updates).toEqual([{ id: A, patch: { imds_status: "REJECTED" } }]);
+    expect(p.log.events.at(-1)).toMatchObject({ id: A, action: "set-status", before: { status: "NOT SUBMITTED YET" }, after: { status: "REJECTED" } });
+    expect(groupUpdates(p.updates, () => [])[0].patch.manual_overrides).toEqual(["imds_status"]);
+  });
+  it("skips parts already in that status, in Check or in Stop run", () => {
+    const p = planPartOps("set-status", [row(A, { imds_status: "WORKING" }), row(B, { imds_status: CHECK_STATUS })], empty, { status: "WORKING" }, "u", now);
+    expect(p.updates).toEqual([]);
+    const q = planPartOps("set-status", [row(A, { imds_status: STOP_STATUS })], empty, { status: "ACCEPTED" }, "u", now);
+    expect(q.updates).toEqual([]);
+  });
+  it("Follow the workbook again releases the status without changing it", () => {
+    const p = planPartOps("follow-workbook", [row(A, { imds_status: "ACCEPTED" })], empty, {}, "u", now);
+    expect(p.logChanged).toBe(false);
+    const g = groupUpdates(p.updates, () => ["imds_status", "submission_plan"]);
+    expect(g[0].patch).toEqual({ manual_overrides: ["submission_plan"] });
+  });
+  it("keeps set-status events when the log is read back", () => {
+    const p = planPartOps("set-status", [row(A)], empty, { status: "WORKING" }, "u", now);
+    expect(sanitizePartLog(JSON.parse(JSON.stringify(p.log))).events.at(-1)?.action).toBe("set-status");
+  });
+});
