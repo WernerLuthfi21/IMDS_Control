@@ -267,7 +267,7 @@ Cara kerja: `vercel.json` berisi 24 cron harian (satu per jam; paket Hobby hanya
 ## 6e. Menambah dan mengganti part number di Tracker
 
 - Buka supplier → **+ Add part numbers** → tempel baris dari Excel/e-mail/daftar (kolom bebas urutannya, header boleh ada atau tidak) → **Check the rows** → periksa daftar (Ready / Check / Not added + apa yang diisi otomatis) → **Add N part numbers**. Supplier, vendor code, PIC e-mail, model, status dan plan date diisi otomatis; duplikat ditolak. Baris baru masuk master bersama dan antrean Excel.
-- Part number berubah (suffix baru, ECI): di baris part → **New P/N…**. Baris, KEY Excel, status dan tanggal tetap; nomor lama tercatat di log.
+- Part number berubah (suffix baru, ECI): di baris part → **Actions → Change part number…**. Baris, KEY Excel, status dan tanggal tetap; nomor lama tercatat di log.
 - Pencarian atas mencari supplier **dan part number** (boleh tanpa tanda "-"); klik part langsung membuka supplier-nya di part itu.
 
 ## 6f. Status manual dan WhatsApp blast
