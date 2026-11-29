@@ -279,7 +279,7 @@ Cara kerja: `vercel.json` berisi 24 cron harian (satu per jam; paket Hobby hanya
 
 ## 6g. Follow-up & Campaigns (satu menu untuk Tracker, Judgement, Custom)
 
-Sidebar → **Follow-up & Campaigns** (`/follow-up`). Tracker → Follow-up memakai tampilan yang sama (khusus scope Tracker).
+Sidebar → **Follow-up & Campaigns** (`/follow-up`). Tracker (React maupun Tracker ungu `/imds-tracker`) → Follow-up memakai menu yang sama: *Who needs follow-up · Email · WhatsApp · Templates*, lalu *Manual / Automate*.
 
 1. **Pilih untuk apa:** **Tracker** (submission IMDS), **Judgement** (record G-CATS), atau **Custom** (tombol kuning: pesan bebas, tidak terikat IMDS).
 2. **Pilih menu:** *Who needs follow-up* · *Email* · *WhatsApp* · *Templates* (Custom tanpa *Who needs follow-up*).
@@ -290,7 +290,9 @@ Sidebar → **Follow-up & Campaigns** (`/follow-up`). Tracker → Follow-up mema
 5. **Default per scope:**
    - Tracker: penerima = semua supplier dengan part belum submit / rejected; email otomatis membawa PDF supplier + Excel part list + file standar; WhatsApp membawa daftar part masing-masing.
    - Judgement: pilih record sekali di *Who needs follow-up* (email PIC dan nomor WA dari Directory terisi otomatis, nomor bisa diketik), lalu **E-mail them** / **WhatsApp them**. Outlook draft dicatat sebagai follow-up record.
-   - Custom: ketik penerima satu per baris (`Nama, alamat`), tulis pesan, drop file.
+   - Custom: **Pick from database** (Supplier Directory, PIC Judgement, penerima sebelumnya: cari, centang, Add) dan/atau ketik penerima satu per baris (`Nama, alamat`), tulis pesan, drop file.
+   - Tracker Email → Automate = semua fitur "Automatic" Tracker: kartu automation (Switch on/off, Skip next run, Preview, Send now, Delete), editor 6 langkah (nama & tipe, kapan, part, pesan, CC & file, reminder ke PIC TMMIN), preview tiap e-mail + unduh Outlook draft, Standard files, History, plus **Send test to me**.
+   - Tracker WhatsApp → Automate = layar WhatsApp blast yang sama (pilih part, supplier, template, edit per supplier), tetapi dikirim oleh WA Relay. Tracker → Templates punya *Edit templates · Recipients & files · Signature & layout*.
 6. **Consent tidak perlu dicatat** (keputusan owner 2026-11-29) dan orang yang menekan Send/Schedule adalah approver-nya. Opt-out tetap dihormati: siapa pun yang membalas **STOP** di WhatsApp tidak dikirimi lagi.
 7. **Sekali saja di Supabase:** jalankan migration `20261129010000`, `20261129020000`, `20261129030000`, dan `20261130010000_comm_single_approver.sql`.
 8. **Email otomatis** memakai flow Power Automate yang sama (`POWER_AUTOMATE_EMAIL_URL`, `POWER_AUTOMATE_SECRET`, payload v2, `source` = tracker / judgement / custom). "Sent" di aplikasi berarti diserahkan ke flow (HTTP 202), bukan bukti diterima.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-30 · Follow-up: one menu in every Tracker, full Tracker features, database recipients, Blast fix
+
+- Fix: Blast now / Send test answered HTTP 500. The quick-send promise was returned without `await` (errors escaped as an empty 500) and the approval hash used key order, which Postgres `jsonb` changes, so every quick send looked "changed since approval". Approval hashes are now canonical (sorted keys); uploads always answer JSON.
+- Purple Tracker (`/imds-tracker`): Follow-up menu is now the same as Follow-up & Campaigns (Who needs follow-up · Email · WhatsApp · Templates + Manual / Automate). WhatsApp → Automate sends the blast through the WA Relay (each supplier its own text, files, test to my number); all existing panels unchanged.
+- React hub, Tracker scope: Email → Automate has every "Automatic" feature (cards, switch on/off, skip next run, preview with Outlook draft, send now, reminder, models, sender, CC, standard files, history); WhatsApp → Automate = the blast screen sent by the relay; Templates adds Recipients & files and Signature & layout.
+- Pick recipients from the database (Supplier Directory, Judgement PICs, sent before) in Custom and Judgement, Manual and Automate.
+- One visual system for the hub (segmented menus, numbered steps, cards, bars) using the shared tokens; Tracker components shown in the green app use mapped tokens.
+
 ## 2026-11-30 · Follow-up & Campaigns: one simple system for Tracker, Judgement and Custom
 
 - New `/follow-up` hub (sidebar: Follow-up & Campaigns; `/communications` redirects here): scope Tracker · Judgement · Custom (yellow), then Who needs follow-up · Email · WhatsApp · Templates, and for Email / WhatsApp Manual (blue) or Automate (green). Tracker → Follow-up uses the same hub.

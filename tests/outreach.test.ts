@@ -85,3 +85,19 @@ describe("Templates and drafts", () => {
     expect(eml).toContain("X-Unsent: 1"); expect(eml).toContain('filename="a.pdf"');
   });
 });
+
+describe("approval survives a database round trip (regression: HTTP 500 on Blast now)", () => {
+  it("jsonb key order does not invalidate the approval", async () => {
+    const { changedSinceApproval } = await import("@/lib/comm/approval");
+    const q = buildQuick({ scope: "custom", channel: "whatsapp", mode: "now", name: "", body: "Halo {name}", recipients: [{ name: "Rina", address: "081234567890" }],
+      files: [{ id: "f-1", version: 1, name: "a.pdf", mime: "application/pdf", size: 3, sha256: "x" }] }, "u", NOW);
+    const rev = { ...q.revision, id: "r", templateId: "t" } as TemplateRevision;
+    const c = { ...q.campaign, id: "c", templateId: "t", revisionId: "r" };
+    c.approval = approve(c, rev, "u", NOW.toISOString(), { providerCheck: false });
+    // Postgres jsonb stores keys shortest-first, then alphabetically: rebuild every object in that order.
+    const jsonb = (v: unknown): unknown => Array.isArray(v) ? v.map(jsonb) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).map((k) => [k, jsonb((v as Record<string, unknown>)[k])])) : v;
+    const back = jsonb(JSON.parse(JSON.stringify(c))) as typeof c, revBack = jsonb(JSON.parse(JSON.stringify(rev))) as TemplateRevision;
+    expect(JSON.stringify(back.limits)).not.toBe(JSON.stringify(c.limits));
+    expect(changedSinceApproval(back, revBack)).toEqual([]);
+  });
+});

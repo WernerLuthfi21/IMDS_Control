@@ -131,3 +131,16 @@ for (const theme of ["light", "dark"] as const) test(`Follow-up & Campaigns pass
     expect(await auditContrast(page), view).toEqual([]);
   }
 });
+
+test("Custom: pick recipients from the database (Directory, Judgement PICs, sent before)", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.goto("/follow-up#custom/email/manual");
+  await page.getByRole("button", { name: "Pick from database" }).click();
+  const box = page.getByRole("dialog", { name: "Pick recipients from the database" });
+  await expect(box.getByText("rina@seals.example.invalid")).toBeVisible();
+  await box.getByPlaceholder("Search name, supplier, role…").fill("synthetic seals");
+  await box.getByRole("checkbox", { name: /Rina/ }).first().check();
+  await box.getByRole("button", { name: /Add 1 recipient/ }).click();
+  await expect(page.getByRole("list", { name: "Picked recipients" })).toContainText("Rina");
+  await expect(page.getByText("draft-Rina.eml").or(page.getByRole("button", { name: "Outlook draft" }))).toBeVisible();
+});

@@ -97,7 +97,8 @@ test("legacy handoff applies the selected scope and opens the existing composer 
   await page.goto("/imds-tracker?from=tracker-migration&model=SYNTH-01&status=rejected#suppliers");
   await expect(page.locator(".sup-link")).toHaveText(["Fixture Seals"]);
   await page.goto("/imds-tracker?from=tracker-migration&supplier=Fixture%20Seals&action=reminder#followup");
-  await expect(page.locator("[data-fmode=email]")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-fsec=email]")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-fhow=manual]")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#fu-kinds [data-kind=followup]")).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -255,11 +256,14 @@ for(const theme of ["light","dark"] as const){
     await expect(page.getByText("Templates saved.")).toBeVisible();
     await page.getByRole("tab",{name:"Email",exact:true}).click();
     await page.getByRole("radio",{name:/Automate/}).click();
-    await page.getByRole("textbox",{name:"Name",exact:true}).fill("Synthetic schedule");
-    await page.getByRole("button",{name:"Save as schedule"}).click();
+    await page.getByRole("button",{name:"+ New automation"}).click();
+    const editor=page.getByRole("region",{name:"Automation editor"});
+    await editor.getByRole("textbox",{name:"Name",exact:true}).fill("Synthetic schedule");
+    await expect(editor.getByLabel("Switched on")).not.toBeChecked();
+    await editor.getByRole("button",{name:"Save",exact:true}).click();
     await expect(page.getByRole("region",{name:"Your automations"}).getByText("Synthetic schedule",{exact:true})).toBeVisible();
     await page.getByLabel("Attach files").setInputFiles({name:"synthetic.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4 synthetic")});
-    await expect(page.getByRole("checkbox",{name:/synthetic\.pdf/})).toBeVisible();
+    await expect(page.getByRole("list").getByText("synthetic.pdf",{exact:true})).toBeVisible();
     await page.getByRole("tab",{name:"Templates",exact:true}).click();
     await expect(page.getByLabel("Subject",{exact:true})).toHaveValue("Synthetic request {supplier}");
     await page.screenshot({path:info.outputPath(`react-templates-${theme}.png`),fullPage:true});
@@ -440,4 +444,30 @@ test("WhatsApp blast: Directory numbers, one by one, log never claims delivery",
   expect(decodeURIComponent(opened[0])).toContain("FIX-102");
   expect(decodeURIComponent(opened[0])).not.toContain("FIX-201");
   expect(logs.map(l => [l.status, l.supplierName, l.recipient])).toEqual([["WA_OPENED", "Fixture Gears", "Sari · +62815•••333"], ["WA_SENT", "Fixture Gears", "Sari · +62815•••333"], ["WA_SKIPPED", "Fixture Seals", "Rina · +62812•••111"]]);
+});
+
+test("legacy Tracker: same Follow-up menu; WhatsApp → Automate sends each supplier its own text through the relay", async ({ page, context }) => {
+  await serveLegacyFixture(context);
+  const posts: Record<string, unknown>[] = [];
+  await page.route("**/api/comm", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { role: "admin", provider: { mode: "relay", relays: [{ id: "r1", name: "WA Relay", connected: true, number: "62812•••111", sentToday: 0, dailyCap: 40 }] }, campaigns: [], jobs: [] } });
+    posts.push(route.request().postDataJSON()); return route.fulfill({ json: { queued: 1, skipped: [], note: "1 queued for the WhatsApp relay." } });
+  });
+  page.on("dialog", (d) => void d.accept());
+  await page.goto("/imds-tracker#followup");
+  for (const label of ["Who needs follow-up", "Email", "WhatsApp", "Templates"]) await expect(page.locator("[data-fsec]").filter({ hasText: label })).toBeVisible();
+  await page.locator("[data-fsec=email]").click();
+  await expect(page.locator("[data-fhow=manual]")).toBeVisible();
+  await page.locator("[data-fsec=wa]").click();
+  await page.locator("[data-fhow=auto]").click();
+  await expect(page.locator("#wa-relay")).toContainText("WhatsApp sender connected");
+  await expect(page.locator("#wa-start")).toBeHidden();
+  await page.locator("#wa-mynum").fill("0812 9999 0000");
+  await page.locator("#wa-blast").click();
+  await expect.poll(() => posts.length).toBe(1);
+  const b = posts[0] as { action: string; scope: string; mode: string; body: string; recipients: { address: string; values: { msg: string; supplier: string } }[] };
+  expect(b).toMatchObject({ action: "quick-send", scope: "tracker", channel: "whatsapp", mode: "now", body: "{msg}" });
+  expect(b.recipients[0].address).toBe("6281200001111");
+  expect(b.recipients[0].values.msg).toContain("Fixture Seals");
+  expect(b.recipients.every((r) => r.values.msg.includes(r.values.supplier))).toBe(true);
 });

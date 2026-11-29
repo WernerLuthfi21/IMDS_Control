@@ -5,9 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 import { parseRecipients, purposeOf, type QuickRecipient } from "@/lib/comm/quick";
 import type { Channel, OutreachTemplate, Scope } from "@/lib/outreach/templates";
 import { commCall, DropZone, firstTemplate, MessageEditor, NoteLine, SendBar, Step, Steps, uploadFiles, type Msg, type Note, type When } from "./kit";
+import { RecipientPicker } from "./recipient-picker";
 import { EmailSender, useComm, useEmailFlow, WaSender, type CommCampaign, type CommData } from "./senders";
 
 export type Audience = { kind: "imds"; label: string } | { kind: "list"; list: QuickRecipient[]; editable?: boolean; label?: string; picker?: React.ReactNode };
+const uniq = (l: QuickRecipient[]) => { const s = new Set<string>(); return l.filter((r) => { const k = r.address + "|" + (r.values?.itemId || ""); if (s.has(k)) return false; s.add(k); return true; }); };
 const MY_WA = "imds-outreach-my-wa";
 const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -22,11 +24,11 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
   const comm = useComm(fixture), emailOk = useEmailFlow(fixture);
   const [msg, setMsg] = useState<Msg>(() => firstTemplate(templates, scope, channel));
   const [files, setFiles] = useState<File[]>([]), [busy, setBusy] = useState(""), [note, setNote] = useState<Note>(null);
-  const [typed, setTyped] = useState(""), [name, setName] = useState("");
+  const [typed, setTyped] = useState(""), [name, setName] = useState(""), [picked, setPicked] = useState<QuickRecipient[]>([]);
   const [myWa, setMyWa] = useState(() => { try { return localStorage.getItem(MY_WA) || ""; } catch { return ""; } });
   useEffect(() => { try { localStorage.setItem(MY_WA, myWa); } catch { /* private mode */ } }, [myWa]);
   const parsed = useMemo(() => parseRecipients(channel, typed), [channel, typed]);
-  const list = audience.kind === "list" ? (audience.editable ? [...audience.list, ...parsed.ok] : audience.list) : [];
+  const list = audience.kind === "list" ? uniq(audience.editable ? [...audience.list, ...picked, ...parsed.ok] : audience.list) : [];
   const count = audience.kind === "imds" ? 1 : list.length;
   const ready = channel === "email" ? emailOk === true : Boolean(comm.data?.provider?.relays?.some((r) => r.connected) || comm.data?.provider?.mode === "cloud");
 
@@ -54,6 +56,7 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
         {audience.kind === "imds" ? <p className="ob-hint">{audience.label}</p> : <>
           {audience.picker}
           {audience.label && <p className="ob-hint">{audience.label}</p>}
+          {audience.editable && <RecipientPicker channel={channel} value={picked} onChange={setPicked}/>}
           {audience.editable && <label className="ob-field">{channel === "email" ? "E-mail addresses" : "WhatsApp numbers"} · one per line, optionally “Name, address”
             <textarea className="textarea-field" rows={3} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={channel === "email" ? "Rina Wati, rina@supplier.co.id\nandi@supplier.co.id" : "Rina, 0812 3456 7890\n+62 813 1111 2222"}/></label>}
           {parsed.bad.length > 0 && <p className="ob-note ob-note-err">Not understood: {parsed.bad.slice(0, 4).join(", ")}</p>}
