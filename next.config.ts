@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
   },
   serverExternalPackages: ["exceljs"],
   poweredByHeader: false,
-  outputFileTracingIncludes: { "/imds-tracker": ["./private/imds-tracker.html", "./private/shared-master-sync.js"] },
+  outputFileTracingIncludes: { "/imds-tracker": ["./private/imds-tracker.html", "./private/shared-master-sync.js", "./private/whatsapp-core.js"] },
   experimental: { serverActions: { bodySizeLimit: "20mb" } },
   async headers() {
     return [

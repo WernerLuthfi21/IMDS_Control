@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-29
+
+### Part status by hand and WhatsApp blast (Tracker)
+- Supplier drawer: the status badge opens a menu (Not Submitted Yet, Working, Accepted, Rejected). Saved through `part-ops` action `set-status` as a manual override, logged in the part log; rows show "Set by hand". "Follow the workbook again" (`follow-workbook`) hands the status back to the next import. Bulk "Set status" for selected parts.
+- Row buttons Check / Stop run / Move / New P/N are now one "Actions" menu (keyboard: arrows, Home/End, Escape returns focus).
+- Follow-up › WhatsApp blast: per-supplier messages from the Directory phone numbers (IMDS PIC 1–3 and "To" contacts; staff / supervisor fallback), templates, per-message edit, one-by-one run (O = open, S = sent, K = skip) in WhatsApp Web, the WhatsApp app or wa.me. Community message mode with totals only by default. Free: a person presses Send in WhatsApp; no paid API and no unofficial client.
+- Shared log `/api/imds-master/followups/whatsapp` writes `WA_OPENED` / `WA_SENT` / `WA_SKIPPED` to `imds_tracker_followup_logs` with a masked number; the e-mail "recently sent" guard ignores these rows. No migration.
+
 ## 2026-11-26
 
 ### Tracker React migration preview
