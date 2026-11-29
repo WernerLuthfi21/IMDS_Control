@@ -125,9 +125,14 @@ describe("automations: frequency, days, hour (WIB), reminder", () => {
   });
   it("vercel.json registers one daily job per hour (Hobby plan allows daily jobs only)", () => {
     const v = JSON.parse(readFileSync("vercel.json", "utf8")) as { crons: { path: string; schedule: string }[] };
-    expect(v.crons).toHaveLength(24);
-    expect(new Set(v.crons.map((c) => c.schedule.split(" ")[1]))).toEqual(new Set(Array.from({ length: 24 }, (_, h) => String(h))));
-    for (const c of v.crons) { expect(c.path).toBe("/api/cron/followups"); expect(c.schedule).toMatch(/^\d+ \d+ \* \* \*$/); }
+    expect(v.crons.length).toBeLessThanOrEqual(100); // Hobby: 100 cron jobs per project, each at most daily
+    const hours = new Set(Array.from({ length: 24 }, (_, h) => String(h)));
+    for (const path of ["/api/cron/followups", "/api/comm/worker"]) {
+      const mine = v.crons.filter((c) => c.path === path);
+      expect(mine).toHaveLength(24);
+      expect(new Set(mine.map((c) => c.schedule.split(" ")[1]))).toEqual(hours);
+    }
+    for (const c of v.crons) expect(c.schedule).toMatch(/^\d+ \d+ \* \* \*$/);
   });
 });
 

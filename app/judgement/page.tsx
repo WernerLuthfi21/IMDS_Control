@@ -34,22 +34,33 @@ export default async function JudgementPage({ searchParams }: { searchParams: Pr
   let rows: Array<Record<string, unknown>> = [];
   let queryError: string | null = latestError?.message || null;
   if (latestSource?.source_batch_id) {
-    // Read every row in bounded pages. Never silently hide cases after a fixed 5,000-row window.
+    // Read every row in bounded pages, never hiding cases after a fixed window. Count first, then fetch the pages
+    // four at a time (they were read one after another, which made the page slow on large snapshots).
     const pageSize = 1000;
-    for (let from = 0; ; from += pageSize) {
-      const result = await supabase.from("gcat_error_items")
-        .select("id,source_record_key,error_type_label,delivery_part_no,supplier_code,source_status,source_year,source_month,judge,km_judge,source_judge_label,source_km_judge_label,assigned_person,starting_date,judgement_procedure,ok_comment,imds_reject_comment,last_change_date,case_id,raw_source")
-        .eq("source_batch_id", latestSource.source_batch_id)
-        .eq("source_year", String(year))
-        .order("source_month", { ascending: false })
-        .order("last_change_date", { ascending: false, nullsFirst: true })
-        // Unique tiebreaker: without it offset pages can repeat or skip rows with equal sort keys.
-        .order("id", { ascending: true })
-        .range(from, from + pageSize - 1);
-      if (result.error) { queryError = result.error.message; break; }
-      const batch = (result.data || []) as Array<Record<string, unknown>>;
-      rows.push(...batch);
-      if (batch.length < pageSize) break;
+    const base = () => supabase.from("gcat_error_items").select("id,source_record_key,error_type_label,delivery_part_no,supplier_code,source_status,source_year,source_month,judge,km_judge,source_judge_label,source_km_judge_label,assigned_person,starting_date,judgement_procedure,ok_comment,imds_reject_comment,last_change_date,case_id,raw_source")
+      .eq("source_batch_id", latestSource.source_batch_id)
+      .eq("source_year", String(year));
+    const { count, error: countError } = await supabase.from("gcat_error_items").select("id", { count: "exact", head: true })
+      .eq("source_batch_id", latestSource.source_batch_id).eq("source_year", String(year));
+    if (countError) queryError = countError.message;
+    const pages = Math.max(1, Math.ceil((count || 0) / pageSize));
+    const results: Array<Array<Record<string, unknown>>> = new Array(pages);
+    for (let start = 0; start < pages && !queryError; start += 4) {
+      const batch = await Promise.all(Array.from({ length: Math.min(4, pages - start) }, (_, k) => {
+        const from = (start + k) * pageSize;
+        return base().order("source_month", { ascending: false }).order("last_change_date", { ascending: false, nullsFirst: true })
+          // Unique tiebreaker: without it offset pages can repeat or skip rows with equal sort keys.
+          .order("id", { ascending: true }).range(from, from + pageSize - 1);
+      }));
+      batch.forEach((r, k) => { if (r.error) queryError = r.error.message; else results[start + k] = (r.data || []) as Array<Record<string, unknown>>; });
+    }
+    rows = results.flat().filter(Boolean);
+    // A snapshot that grew between the count and the reads: fetch the remainder.
+    for (let from = pages * pageSize; !queryError && rows.length >= pages * pageSize; from += pageSize) {
+      const r = await base().order("source_month", { ascending: false }).order("last_change_date", { ascending: false, nullsFirst: true }).order("id", { ascending: true }).range(from, from + pageSize - 1);
+      if (r.error) { queryError = r.error.message; break; }
+      rows.push(...((r.data || []) as Array<Record<string, unknown>>));
+      if ((r.data || []).length < pageSize) break;
     }
     rows = uniqueById(rows).map(({ raw_source, ...rest }) => {
       // Only display fields go to the browser; source evidence stays on the server.

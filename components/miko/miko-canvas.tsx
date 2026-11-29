@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useEffect, useMemo, useRef } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
-import { ContactShadows, useAnimations, useGLTF } from "@react-three/drei";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useAnimations, useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { CatMood } from "@/components/cat-mascot";
@@ -64,18 +64,35 @@ function Model({ mood, look, wave, still, onReady }: Omit<Props, "active">) {
   return <group ref={group} position={[0.035, -0.02, 0]}><primitive object={model}/></group>;
 }
 
+/** Draws at most 30 frames a second, and stops 12 s after the last mood change, tap or pointer turn (Miko rests in
+ *  the current pose). Rendering every display frame on two canvases was a large part of the page's CPU/GPU load. */
+function Ticker({ active, wake }: { active: boolean; wake: unknown }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    if (!active) return;
+    const until = Date.now() + 12_000;
+    invalidate();
+    const id = window.setInterval(() => { if (Date.now() > until) { window.clearInterval(id); return; } invalidate(); }, 1000 / 30);
+    return () => window.clearInterval(id);
+  }, [active, wake, invalidate]);
+  return null;
+}
+
 export default function MikoCanvas({ mood, look, wave, still, active, onReady }: Props) {
-  return <Canvas className="miko-canvas" dpr={[1, 2]} frameloop={still ? "demand" : active ? "always" : "never"}
+  const wake = `${mood}|${wave}|${Math.round(look.x * 4)}|${Math.round(look.y * 4)}`;
+  return <Canvas className="miko-canvas" dpr={[1, 1.5]} frameloop="demand"
     camera={{ fov: 28, position: [0, 0.12, 4.3], near: 0.1, far: 20 }}
     gl={{ alpha: true, antialias: true, powerPreference: "low-power", preserveDrawingBuffer: false }}
     onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.outputColorSpace = THREE.SRGBColorSpace; }}>
     <hemisphereLight args={["#fff8ff", "#3a2c5c", 1.25]}/>
     <directionalLight position={[2.2, 3, 3.2]} intensity={2.2}/>
     <directionalLight position={[-3, 1.4, -2]} intensity={0.9} color="#c9b6ff"/>
+    {!still && <Ticker active={active} wake={wake}/>}
     <Suspense fallback={null}>
       <Model mood={mood} look={look} wave={wave} still={still} onReady={onReady}/>
     </Suspense>
-    <ContactShadows position={[0, -0.96, 0]} opacity={0.35} scale={2.6} blur={2.4} far={1.2} frames={still ? 1 : Infinity} resolution={256}/>
+    {/* Soft floor shadow: a static disc (a live contact-shadow pass cost a render per frame). */}
+    <mesh rotation-x={-Math.PI / 2} position={[0.035, -0.955, 0]}><circleGeometry args={[0.62, 40]}/><meshBasicMaterial color="black" transparent opacity={0.14} depthWrite={false}/></mesh>
   </Canvas>;
 }
 

@@ -96,6 +96,102 @@
     {
       "path": "/api/cron/followups",
       "schedule": "5 23 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 0 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 1 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 2 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 3 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 4 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 5 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 6 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 7 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 8 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 9 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 10 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 11 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 12 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 13 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 14 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 15 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 16 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 17 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 18 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 19 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 20 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 21 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 22 * * *"
+    },
+    {
+      "path": "/api/comm/worker",
+      "schedule": "35 23 * * *"
     }
   ]
 }

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { trackerFixture } from "../components/tracker/fixture-data";
 import { DEFAULT_CONFIG } from "../lib/followup/center";
+import { stubJudgement } from "./judgement-stub";
 
 // Every main page at phone, tablet and desktop widths: the page itself must never scroll sideways, and no visible
 // control may stick out of the viewport (wide tables scroll inside their own container). SYNTHETIC fixture data.
@@ -28,6 +29,7 @@ async function stubs(context: BrowserContext) {
       caps: { email: { maxFiles: 10, maxBytes: 1, mimes: [], note: "Up to 10 attachments." }, whatsapp: { maxFiles: 1, maxBytes: 1, mimes: [], note: "One media." } }, provider: { whatsapp: false, worker: false } } });
     return route.fulfill({ json: {} });
   });
+  await stubJudgement(context);
 }
 
 async function overflow(page: Page): Promise<{ doc: number; out: string[] }> {
@@ -52,7 +54,7 @@ async function measure(page: Page) {
 }
 
 const pages = [
-  "/judgement", "/communications", "/follow-up", "/settings", "/rules", "/supplier-precheck",
+  "/judgement/fixture", "/communications", "/follow-up", "/settings", "/rules", "/supplier-precheck",
   ...["overview", "models", "suppliers", "followup", "check", "directory", "reports", "history", "settings"].map((v) => "/tracker-migration/fixture#" + v),
   ...["overview", "suppliers", "followup", "settings"].map((v) => "/imds-tracker#" + v),
 ];
@@ -93,7 +95,32 @@ for (const w of [360, 768, 1280]) test(`open drawers, menus and tabs fit at ${w}
   await page.screenshot({ path: info.outputPath(`whatsapp-${w}.png`), fullPage: true });
   await page.goto("/communications");
   for (const tab of [/Campaigns/, /Templates/, /Contacts/, /Files/, /Activity/]) { await page.getByRole("tab", { name: tab }).click(); await check("communications " + tab.source); }
-  await page.goto("/judgement"); await page.waitForLoadState("networkidle").catch(() => {}); await check("judgement");
+  await page.goto("/judgement/fixture"); await page.waitForLoadState("networkidle").catch(() => {}); await check("judgement");
   await context.close();
   expect(problems).toEqual([]);
+});
+
+// Judgement on laptops and tablets: the page itself never scrolls (only the case area does), and the card with its
+// Confirm button is on screen without scrolling at common laptop sizes.
+for (const [w, h, theme] of [[1440, 900, "light"], [1920, 1080, "dark"], [1280, 800, "light"], [1024, 768, "dark"]] as const) test(`Judgement fits ${w}×${h} (${theme})`, async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: theme });
+  await context.addInitScript((t) => { try { localStorage.setItem("imds-theme", t); } catch { /* blocked */ } }, theme);
+  await stubs(context);
+  const page = await context.newPage();
+  await page.goto("/judgement/fixture");
+  await page.getByRole("button", { name: /^Confirm OK/ }).first().waitFor();
+  for (const view of ["Judge", "All cases", "G-CATS Detail (TMA)"]) {
+    await page.getByRole("tab", { name: view }).click(); await page.waitForTimeout(300);
+    const m = await page.evaluate(() => ({ x: document.documentElement.scrollWidth - innerWidth, y: document.documentElement.scrollHeight - innerHeight }));
+    expect(m, view).toEqual({ x: 0, y: 0 });
+  }
+  await page.getByRole("tab", { name: "Judge" }).click();
+  if (h >= 900) { const b = (await page.getByRole("button", { name: /^Confirm OK/ }).first().boundingBox())!; expect(b.y + b.height).toBeLessThanOrEqual(h); }
+  // Light theme: the sidebar follows the page (it stayed dark green before).
+  const side = await page.evaluate(() => getComputedStyle(document.querySelector(".sidebar")!).backgroundColor);
+  const body = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const lum = (c: string) => { const [r, g, b] = c.match(/\d+/g)!.map(Number); return (r + g + b) / 3; };
+  if (theme === "light") expect(lum(side)).toBeGreaterThan(200); else expect(lum(side)).toBeLessThan(80);
+  expect(Math.abs(lum(side) - lum(body)) < 60).toBe(true);
+  await context.close();
 });

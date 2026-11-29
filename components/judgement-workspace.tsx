@@ -393,12 +393,12 @@ export function JudgementWorkspace({ rows: initialRows, year, role, actorName, s
     {view === "list" && kpiRow}
     {view === "judge" && <JudgeStats summary={summary} needs={needs} needsLoading={needsLoading} onPile={openPile}
       onKm={() => { setTab("km"); setSubstanceOnly(false); setView("list"); }}/>}
-    {view === "detail" && <GcatsDetailView rows={rows} initialPart={detailPart}/>}
+    {view === "detail" && <div className="jw-fill"><GcatsDetailView rows={rows} initialPart={detailPart}/></div>}
 
 
 
     {/* Stays mounted on every view: its pile counts feed the overview and a pile opens instantly. */}
-    <div hidden={view !== "judge"}><ReviewDeck rows={pendingRows} piles={piles} tops={pileTops}
+    <div className="jw-fill" hidden={view !== "judge"}><ReviewDeck rows={pendingRows} piles={piles} tops={pileTops}
       autoOpen={autoOpen} onAutoToggle={setAutoOpen}
       autoJudge={<AutoJudgeCard openSettings={openAutoJudgeSettings}
       pendingIds={pendingRows.map((r) => r.id)}
@@ -421,6 +421,7 @@ export function JudgementWorkspace({ rows: initialRows, year, role, actorName, s
         {bulkBusy ? <LoaderCircle size={14} className="spin"/> : <Layers3 size={14}/>} Group identical ({pendingInView.toLocaleString("en-US")})
       </button>
     </div>
+    <div className="jw-fill jw-split-host">
     {bulkError && <div className="jx-bulk-error" role="alert"><AlertTriangle size={14}/>{bulkError}</div>}
     {bulkNotice && <div className="jx-bulk-notice"><CheckCheck size={14}/>{bulkNotice}</div>}
     {undoItems.length > 0 && <div className="jx-undo-row"><span><strong>{undoItems.length} cases</strong> changed in the last group action</span><button type="button" onClick={() => void undoBulk()} disabled={bulkBusy}><Undo2 size={14}/> Undo</button></div>}
@@ -461,6 +462,7 @@ export function JudgementWorkspace({ rows: initialRows, year, role, actorName, s
         </div>
         <JudgePanel key={openRow.id} row={openRow} canEdit={canEdit} actorName={actorName} onSaved={saveAndNext}/>
       </aside>}
+    </div>
     </div>
     </>}
     <p className="jx-gov"><ShieldCheck size={13}/> Every case is checked by the rules. Miko saves only the rule families an admin switched on; everything else is your decision. Saves are written with the evaluation trace and audit log; automatic decisions can be reopened.</p>

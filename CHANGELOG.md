@@ -1,5 +1,24 @@
 # Changelog
 
+## 2026-11-29 · Judgement fits the screen, faster loading, one communication workspace
+
+- Judgement on laptops and tablets:
+  - the page no longer scrolls; only the case area does, with a sticky table header;
+  - the judge view is compacted so the card and Confirm stay on screen at 900 px height and above.
+- Light theme: the sidebar follows the page instead of staying dark green.
+- Speed:
+  - Judgement reads its pages four at a time after a count (they were read one after another);
+  - Miko's rule check runs four chunks in parallel;
+  - Miko 3D draws at most 30 fps, rests 12 s after the last interaction, uses a static floor shadow, and limits DPR to 1.5.
+- Supplier Follow-up and Campaigns share one header and switch (`components/comm/comm-nav.tsx`) and the same card style.
+- WhatsApp auto blast:
+  - import IMDS suppliers (Tracker + Directory) as contacts, with consent recorded in bulk with evidence;
+  - the worker refreshes IMDS part lists before each run;
+  - template parameters are cleaned (no line breaks) and the header document is uploaded to the Cloud API media endpoint;
+  - hourly worker cron in `vercel.json`;
+  - guide in PANDUAN 6g.
+- e2e/responsive.spec.ts covers Judgement at 1024–1920 px (no page scroll, Confirm visible, sidebar follows the theme).
+
 ## 2026-11-29 · Tracker migration (PR #92)
 
 - React supplier drawer: status by hand, Actions menu, bulk bar, supplier due dates with Apply to all, Supplier PDF, Export Excel (legacy sheet layout), Add part numbers.

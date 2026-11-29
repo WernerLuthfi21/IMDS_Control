@@ -4,6 +4,7 @@ import { SupabaseStore } from "@/lib/comm/supabase-store";
 import { dueSlots } from "@/lib/comm/schedule";
 import { planRun, workOnce } from "@/lib/comm/outbox";
 import { whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
+import { syncImdsContacts } from "@/lib/comm/imds-sync";
 import type { Campaign } from "@/lib/comm/types";
 
 export const runtime = "nodejs";
@@ -24,8 +25,11 @@ export async function GET(request: NextRequest) {
   const db = createAdminClient();
   if (!db) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
   const store = new SupabaseStore(db), now = new Date(), planned: unknown[] = [];
-  const { data: active, error } = await db.from("comm_campaigns").select("id").eq("status", "active").limit(200);
+  const { data: active, error } = await db.from("comm_campaigns").select("id,purpose").eq("status", "active").limit(200);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  // IMDS campaigns send each supplier its current outstanding parts: refresh the IMDS contacts first.
+  let imds: unknown = null;
+  if ((active || []).some((c) => String(c.purpose).startsWith("imds"))) { try { imds = await syncImdsContacts(db); } catch (e) { imds = { error: e instanceof Error ? e.message : String(e) }; } }
   for (const row of active || []) {
     const c = (await store.campaign(String(row.id))) as Campaign;
     const { data: last } = await db.from("comm_runs").select("slot").eq("campaign_id", c.id).order("slot", { ascending: false }).limit(1);
@@ -37,7 +41,7 @@ export async function GET(request: NextRequest) {
   }
   const provider = whatsappProvider();
   const report = provider
-    ? await workOnce(store, provider, { now: () => new Date(), leaseMs: 120_000, batch: 50, maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" })
+    ? await workOnce(store, provider, { now: () => new Date(), leaseMs: 120_000, batch: 50, maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), fileBytes: (f) => store.fileBytes(f), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" })
     : { note: "No official provider configured: jobs stay queued.", expiredToUnknown: await store.expireHandedOff(now.toISOString()) };
-  return NextResponse.json({ planned, report }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ imds, planned, report }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -91,12 +91,21 @@ export function ReviewDeck({ rows, canEdit, active = true, history, onSaved, onO
     setLoading(true); setError(""); setProgress({ done: 0, total: ids.length });
     const all: Candidate[] = [];
     try {
-      for (let i = 0; i < ids.length; i += CHUNK) {
-        const r = await fetch("/api/judgement/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview", ids: ids.slice(i, i + CHUNK) }) });
-        const j = await r.json(); if (!r.ok) throw new Error(j.error || "Could not check the cases.");
-        all.push(...(j.candidates as Candidate[]).filter((c) => c.inPendingQueue));
-        setProgress({ done: Math.min(i + CHUNK, ids.length), total: ids.length });
-      }
+      // Chunks are checked four at a time (one after another was the slowest part of opening Judgement); the
+      // result keeps the original order.
+      const chunks: string[][] = []; for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK));
+      const out: Candidate[][] = new Array(chunks.length); let next = 0, done = 0;
+      const worker = async () => {
+        while (next < chunks.length) {
+          const k = next++;
+          const r = await fetch("/api/judgement/bulk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview", ids: chunks[k] }) });
+          const j = await r.json(); if (!r.ok) throw new Error(j.error || "Could not check the cases.");
+          out[k] = (j.candidates as Candidate[]).filter((c) => c.inPendingQueue);
+          done += chunks[k].length; setProgress({ done: Math.min(done, ids.length), total: ids.length });
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, chunks.length) }, worker));
+      all.push(...out.flat());
       setCands(all); setDone(new Set()); setLive(new Map()); setComments(new Map()); setOrder([]); setStack(null); setNeedFilter("all"); setIndex(0);
     } catch (e) { setError(e instanceof Error ? e.message : "Could not check the cases."); }
     finally { setLoading(false); }
