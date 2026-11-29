@@ -93,6 +93,13 @@ export class SupabaseStore implements Store {
     }
     return n;
   }
+  /** Stored bytes of a file version (bytea comes back as "\\x<hex>" through PostgREST). */
+  async fileBytes(f: FileRef): Promise<Uint8Array | null> {
+    const { data } = await this.db.from("comm_files").select("content").eq("id", f.id).eq("version", f.version).maybeSingle();
+    const raw = (data as Row | null)?.content;
+    if (typeof raw !== "string" || !raw.startsWith("\\x")) return null;
+    return new Uint8Array(Buffer.from(raw.slice(2), "hex"));
+  }
   async byProviderId(m: string) { const r = await this.one("comm_jobs", "provider_message_id", m); return r ? toJob(r) : null; }
   async byKey(k: string) { const r = await this.one("comm_jobs", "idempotency_key", k); return r ? toJob(r) : null; }
   async setProviderId(id: string, m: string) { await this.db.from("comm_jobs").update({ provider_message_id: m }).eq("id", id).is("provider_message_id", null); }

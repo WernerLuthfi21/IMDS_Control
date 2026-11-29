@@ -277,6 +277,34 @@ Cara kerja: `vercel.json` berisi 24 cron harian (satu per jam; paket Hobby hanya
 - Kenapa tidak terkirim otomatis: pengiriman otomatis resmi (WhatsApp Cloud API) berbayar per pesan, dan library tidak resmi (Baileys / whatsapp-web.js) melanggar ketentuan WhatsApp sehingga nomor bisa diblokir. Mode ini gratis dan aman, satu klik per pesan.
 - Log bersama mencatat "chat opened", "sent by hand", "skipped" — bukan "delivered". Supplier yang di-WA dalam 3 hari terakhir tidak dipilih otomatis.
 
+## 6g. Mengaktifkan WhatsApp auto-blast (resmi, Communications)
+
+WA blast manual (Follow-up → WhatsApp) gratis tapi tiap pesan dikirim dengan tangan. Auto-blast mengirim sendiri sesuai jadwal lewat **WhatsApp Business Platform Cloud API (resmi Meta)**. Biayanya per pesan template, dan setiap penerima harus sudah memberi consent.
+
+1. **Database:** jalankan `supabase/migrations/20261129010000_communication_foundation.sql` sekali di SQL editor Supabase.
+2. **Akun Meta:**
+   - business.facebook.com → buat WhatsApp Business Account (WABA) dan tambahkan nomor pengirim. Nomor ini tidak boleh sedang dipakai di aplikasi WhatsApp biasa.
+   - Isi metode pembayaran di WABA.
+   - Buat *System User* dengan izin `whatsapp_business_messaging` dan `whatsapp_business_management`, lalu buat token permanen.
+3. **Template:** di WhatsApp Manager buat template kategori *Utility*, bahasa `id`. Contoh: `imds_followup_v1`, body `Bapak/Ibu {{1}}, data IMDS {{2}} untuk {{3}} part belum kami terima: {{4}}. Mohon submit paling lambat {{5}}. Terima kasih, TMMIN ME.` Header boleh *Document* (PDF). Tunggu status **Approved**.
+4. **Vercel → Settings → Environment Variables (Production)**, lalu redeploy:
+   - `COMM_WA_ENABLED=1`, `COMM_WORKER_ENABLED=1`
+   - `COMM_WA_TOKEN` (token System User), `COMM_WA_PHONE_NUMBER_ID` (dari WhatsApp Manager → API Setup)
+   - `COMM_WA_APP_SECRET` (App Dashboard → Basic), `COMM_WA_VERIFY_TOKEN` (teks bebas buatan sendiri)
+   - `CRON_SECRET` (sudah dipakai follow-up otomatis)
+   - opsional `COMM_WA_GRAPH_VERSION=v23.0`
+5. **Webhook:** App Dashboard → WhatsApp → Configuration → Callback URL `https://imds-gcats-control.vercel.app/api/comm/webhooks/whatsapp`, Verify token = `COMM_WA_VERIFY_TOKEN`. Subscribe ke field `messages`. Status *sent / delivered / read / failed* masuk dari sini.
+6. **Di aplikasi → Campaigns & auto WhatsApp:**
+   1. **Contacts & consent → Import IMDS suppliers** (supplier dengan part outstanding plus nomor WA dari Directory).
+   2. Centang supplier yang sudah setuju dihubungi lewat WA → **Record consent**. Channel WhatsApp, purpose `imds-followup`, sumber dan bukti wajib diisi, misalnya notulen kick-off. Keanggotaan grup WA tidak dihitung sebagai consent.
+   3. **Templates → New template**: channel WhatsApp, purpose `imds-followup`, body sama persis dengan template Meta, parameter berurutan `name, supplier, count, partlist, deadline`. Save, lalu **orang kedua** menekan Approve.
+   4. Admin → **Provider status…** → nama template Meta + `approved`.
+   5. **Campaigns → New campaign**: channel WhatsApp, revision tadi, centang supplier, jadwal (mis. recurring hari 1 jam 9), batas harian dan cost cap. Lalu **Preview per recipient** → Save → **orang kedua** Approve → admin **Activate schedule**.
+7. **Cara kerja:**
+   - Cron memanggil `/api/comm/worker` setiap jam (menit ±35, Vercel Hobby). Sebelum kirim, daftar part tiap supplier diperbarui, lalu consent, opt-out, jam tenang, batas, dan file diperiksa ulang.
+   - Status bisa dilihat di **Activity**. Pesan yang hasilnya tidak pasti ditandai *Needs operator (unknown)* dan tidak dikirim ulang otomatis.
+8. **Darurat:** set `COMM_EMERGENCY_STOP=1` (lalu redeploy), atau Pause / Stop di kampanye.
+
 ## 7. Flow B: Excel Master → website (edit manual di Excel)
 
 Detail lengkap: `POWER_AUTOMATE_ALL_FLOWS.md` Lampiran C. Ringkas:

@@ -51,7 +51,7 @@ export function CommStudio() {
     return () => { live = false; };
   }, [tick]);
   const load = useCallback(async () => { setTick((t) => t + 1); }, []);
-  if (error && !data) return <div className="panel comm-pad" role="alert"><b>Communications could not load.</b> <span>{error}</span> <button type="button" className="btn btn-sm" onClick={() => void load()}>Retry</button></div>;
+  if (error && !data) return <div className="simple-card comm-pad" role="alert"><b>Communications could not load.</b> <span>{error}</span> <button type="button" className="btn btn-sm" onClick={() => void load()}>Retry</button></div>;
   if (!data) return <p role="status" className="muted">Loading communications…</p>;
   return <>
     <div className="comm-state" role="status">
@@ -92,12 +92,12 @@ function Templates({ data, reload }: { data: Data; reload: () => Promise<void> }
   async function act(body: Record<string, unknown>, ok: string) { try { await call(body); setMsg({ k: "ok", t: ok }); await reload(); } catch (e) { setMsg({ k: "err", t: (e as Error).message }); } }
   const prev = revs.find((r) => r.id === cmp);
   return <div className="comm-split">
-    <section className="panel comm-pad" aria-label="Templates">
+    <section className="simple-card comm-pad" aria-label="Templates">
       <div className="comm-row"><h2>Templates</h2>{data.can.compose && <button type="button" className="btn btn-sm" onClick={() => { setTid(""); setForm({ name: "", purpose: "", channel: "email", language: "en", category: "UTILITY", content: blankContent("email"), variables: [], provider: { name: "", status: "not_submitted" } }); }}>New template</button>}</div>
       <ul className="comm-list">{data.templates.filter((t) => !t.archived_at).map((t) => { const top = data.revisions.filter((r) => r.templateId === t.id).sort((a, b) => b.rev - a.rev)[0];
         return <li key={t.id}><button type="button" className={"comm-item" + (t.id === tid ? " on" : "")} aria-pressed={t.id === tid} onClick={() => open(t.id)}><b>{t.name}</b><span className="muted small">{t.channel} · {t.purpose} · rev {top?.rev ?? "—"} {top?.status}</span></button></li>; })}</ul>
     </section>
-    <section className="panel comm-pad" aria-label="Template editor">
+    <section className="simple-card comm-pad" aria-label="Template editor">
       <h2>{tid ? tpl?.name : "New template"}</h2>
       <div className="comm-grid">
         <label className="comm-f">Name<input className="field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} disabled={Boolean(tid)}/></label>
@@ -167,12 +167,12 @@ function Campaigns({ data, reload }: { data: Data; reload: () => Promise<void> }
   }
   const cur = data.campaigns.find((c) => c.id === form.id);
   return <div className="comm-split">
-    <section className="panel comm-pad" aria-label="Campaign list">
+    <section className="simple-card comm-pad" aria-label="Campaign list">
       <div className="comm-row"><h2>Campaigns</h2>{data.can.compose && <button type="button" className="btn btn-sm" onClick={() => { setForm(empty()); setPreview(null); }}>New campaign</button>}</div>
       <ul className="comm-list">{data.campaigns.map((c) => <li key={c.id}><button type="button" className={"comm-item" + (c.id === form.id ? " on" : "")} aria-pressed={c.id === form.id} onClick={() => { setForm({ ...c }); setPreview(null); setMsg(null); }}>
         <b>{c.name}</b><span className="muted small">{c.channel} · {c.purpose} · <span className="comm-status">{c.status}</span>{c.approval && c.changed.length ? <span className="status status-amber"> changed: {c.changed.join(", ")}</span> : null}</span></button></li>)}</ul>
     </section>
-    <section className="panel comm-pad" aria-label="Campaign editor">
+    <section className="simple-card comm-pad" aria-label="Campaign editor">
       <h2>{form.id ? form.name : "New campaign"}</h2>
       {cur?.approval && cur.changed.length > 0 && <p className="comm-err" role="status">Changed since approval: <b>{cur.changed.join(", ")}</b>. These parts need a new approval; queued messages from the old version are cancelled, never sent.</p>}
       <div className="comm-grid">
@@ -240,11 +240,27 @@ function Contacts({ data, reload }: { data: Data; reload: () => Promise<void> })
   const [c, setC] = useState({ id: "", name: "", email: "", phone: "", attrs: "" });
   const [cs, setCs] = useState({ contactId: "", channel: "email" as Channel, purpose: "", source: "", evidence: "" });
   const [msg, setMsg] = useState<{ k: "ok" | "err"; t: string } | null>(null);
-  async function run(body: Record<string, unknown>, ok: string) { try { await call(body); setMsg({ k: "ok", t: ok }); await reload(); } catch (e) { setMsg({ k: "err", t: (e as Error).message }); } }
-  return <section className="panel comm-pad" aria-label="Contacts and consent">
+  const [sel, setSel] = useState<string[]>([]);
+  const [bulk, setBulk] = useState({ channel: "whatsapp" as Channel, purpose: "imds-followup", source: "", evidence: "" });
+  const [busy, setBusy] = useState(false);
+  async function run(body: Record<string, unknown>, ok: string | ((j: Record<string, unknown>) => string)) { if (busy) return; setBusy(true); try { const j = await call(body); setMsg({ k: "ok", t: typeof ok === "string" ? ok : ok(j) }); await reload(); } catch (e) { setMsg({ k: "err", t: (e as Error).message }); } finally { setBusy(false); } }
+  return <section className="simple-card comm-pad" aria-label="Contacts and consent">
     <p className="muted small">Consent is recorded per channel and purpose, with its source and evidence. Membership of a WhatsApp group or community is not consent. Revoked consent stops queued messages before they leave.</p>
-    <div className="table-scroll"><div><table className="register-table"><thead><tr><th scope="col">Contact</th><th scope="col">E-mail</th><th scope="col">WhatsApp</th><th scope="col">Consent</th></tr></thead><tbody>
-      {data.contacts.map((p) => <tr key={p.id}><th scope="row">{p.name}<div className="muted small">{p.id}</div></th><td>{p.email || "—"}</td><td>{p.phone ? "+" + p.phone : "—"}</td>
+    {data.can.consent && <div className="comm-row comm-actions">
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run({ action: "import-imds" }, (j) => `${j.suppliers} IMDS supplier(s) with outstanding parts imported · ${j.withNumber} with a WhatsApp number${(j.noNumber as string[])?.length ? " · no number: " + (j.noNumber as string[]).slice(0, 5).join(", ") + ((j.noNumber as string[]).length > 5 ? "…" : "") : ""}. Record consent next.`)}>Import IMDS suppliers from Tracker + Directory</button>
+      <span className="muted small">Refreshed again automatically before every IMDS campaign run.</span>
+    </div>}
+    {data.can.consent && sel.length > 0 && <fieldset className="comm-fs"><legend>Record consent for {sel.length} selected</legend>
+      <div className="comm-grid">
+        <label className="comm-f">Channel<select className="select-field" value={bulk.channel} onChange={(e) => setBulk({ ...bulk, channel: e.target.value as Channel })}><option value="whatsapp">WhatsApp</option><option value="email">E-mail</option></select></label>
+        <label className="comm-f">Purpose<input className="field" value={bulk.purpose} onChange={(e) => setBulk({ ...bulk, purpose: e.target.value })}/></label>
+        <label className="comm-f">Source<input className="field" value={bulk.source} placeholder="IMDS kick-off meeting" onChange={(e) => setBulk({ ...bulk, source: e.target.value })}/></label>
+        <label className="comm-f">Evidence<input className="field" value={bulk.evidence} placeholder="Minutes / supplier reply / signed form" onChange={(e) => setBulk({ ...bulk, evidence: e.target.value })}/></label>
+      </div>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run({ action: "bulk-consent", contactIds: sel, ...bulk }, (j) => `Consent recorded for ${j.recorded} contact(s).`).then(() => setSel([]))}>Record consent for {sel.length}</button>
+    </fieldset>}
+    <div className="table-scroll"><div><table className="register-table"><thead><tr>{data.can.consent && <th scope="col"><input type="checkbox" aria-label="Select all contacts" checked={sel.length > 0 && sel.length === data.contacts.length} onChange={(e) => setSel(e.target.checked ? data.contacts.map((p) => p.id) : [])}/></th>}<th scope="col">Contact</th><th scope="col">E-mail</th><th scope="col">WhatsApp</th><th scope="col">Consent</th></tr></thead><tbody>
+      {data.contacts.map((p) => <tr key={p.id}>{data.can.consent && <td><input type="checkbox" aria-label={"Select " + p.name} checked={sel.includes(p.id)} onChange={(e) => setSel((x) => (e.target.checked ? [...x, p.id] : x.filter((y) => y !== p.id)))}/></td>}<th scope="row">{p.name}{p.attributes?.supplier && p.attributes.supplier !== p.name ? <div className="small">{p.attributes.supplier} · {p.attributes.count} part(s)</div> : null}<div className="muted small">{p.id}</div></th><td>{p.email || "—"}</td><td>{p.phone ? "+" + p.phone : "—"}</td>
         <td>{data.consents.filter((x) => x.contact_id === p.id).map((x) => <div key={x.id} className="comm-row small"><span className={"status " + (x.revoked_at ? "status-gray" : "status-green")}>{x.channel} · {x.purpose}{x.revoked_at ? " · revoked" : ""}</span><span className="muted">{x.source}</span>{!x.revoked_at && data.can.consent && <button type="button" className="btn btn-sm" onClick={() => void run({ action: "revoke-consent", consentId: x.id }, "Consent revoked.")}>Revoke</button>}</div>)}</td></tr>)}
     </tbody></table></div></div>
     {data.can.consent && <div className="comm-split2">
@@ -274,7 +290,7 @@ function Files({ data, reload }: { data: Data; reload: () => Promise<void> }) {
       const r = await fetch("/api/comm", { method: "POST", body: fd, credentials: "same-origin" }); const j = await r.json(); if (!r.ok) throw new Error(j.error); setMsg({ k: "ok", t: `${j.name} saved as ${j.id} v${j.version}.` }); await reload(); }
     catch (e) { setMsg({ k: "err", t: (e as Error).message }); } finally { setBusy(false); }
   }
-  return <section className="panel comm-pad" aria-label="Files">
+  return <section className="simple-card comm-pad" aria-label="Files">
     <ul className="muted small">{(Object.keys(data.caps) as Channel[]).map((ch) => <li key={ch}><b>{ch}:</b> {data.caps[ch].note}</li>)}</ul>
     {data.can.compose && <div className="comm-row">
       <label className="comm-f">Personal file for<select className="select-field" value={owner} onChange={(e) => setOwner(e.target.value)}><option value="">Nobody (shared)</option>{data.contacts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
@@ -293,7 +309,7 @@ function Activity({ data }: { data: Data }) {
   const [open, setOpen] = useState("");
   const counts = data.jobs.reduce<Record<string, number>>((m, j) => { m[j.status] = (m[j.status] || 0) + 1; return m; }, {});
   const LABEL: Record<string, string> = { queued: "Queued", claimed: "Processing", handed_off: "Handed to provider", accepted: "Accepted by provider", sent: "Sent", delivered: "Delivered", read: "Read", failed: "Failed", skipped: "Skipped", unknown: "Needs operator (unknown)", cancelled: "Cancelled" };
-  return <section className="panel comm-pad" aria-label="Activity">
+  return <section className="simple-card comm-pad" aria-label="Activity">
     <div className="comm-row">{Object.entries(counts).map(([k, n]) => <span key={k} className="status status-gray">{LABEL[k] || k}: {n}</span>)}</div>
     <p className="muted small">“Accepted” means the provider took the message; “Delivered” and “Read” only come from signed provider webhooks. Manual WhatsApp drafts are never counted here.</p>
     <div className="comm-tbl"><table className="register-table"><thead><tr><th scope="col">Campaign</th><th scope="col">Contact</th><th scope="col">Status</th><th scope="col">Basis</th><th scope="col">Changed</th></tr></thead><tbody>

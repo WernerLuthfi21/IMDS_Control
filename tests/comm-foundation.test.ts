@@ -265,3 +265,36 @@ describe("templates, rendering and the WhatsApp Cloud adapter (contract, stubbed
     expect(statusEvents(JSON.parse(raw)).map((e) => [e.key, e.callback ?? null, e.error ?? null])).toEqual([["wamid.1:read", "k1", null], ["wamid.2:failed", null, "131049 Not delivered"]]);
   });
 });
+
+describe("IMDS → WhatsApp auto blast pieces (SYNTHETIC)", () => {
+  it("imports one contact per supplier with outstanding parts, number from the Directory, part list on one line", async () => {
+    const { imdsContacts } = await import("@/lib/comm/imds-sync");
+    const parts = [
+      { id: "1", company_name: "PT Alpha", vendor_code: "9001", part_no: "A-1", part_name: "x", project: "737D", imds_status: "NOT SUBMITTED YET", submission_plan: "2026-12-10", main_pic_email: "a@example.invalid" },
+      { id: "2", company_name: "PT Alpha", vendor_code: "9001", part_no: "A-2", part_name: "x", project: "737D", imds_status: "REJECTED", submission_plan: "2026-12-05", main_pic_email: null },
+      { id: "3", company_name: "PT Alpha", vendor_code: "9001", part_no: "A-3", part_name: "x", project: "737D", imds_status: "ACCEPTED", submission_plan: null, main_pic_email: null },
+      { id: "4", company_name: "PT Alpha Jaya", vendor_code: "9002", part_no: "J-1", part_name: "x", project: "737D", imds_status: "", submission_plan: null, main_pic_email: null },
+    ];
+    const dir = { entries: { a: { name: "PT Alpha", code: "9001", f: { pic1_name: "Rina", pic1_phone: "0812-0000-1111" } }, j: { name: "PT Alpha Jaya", code: "9002", f: {} } } };
+    const r = imdsContacts(parts, dir);
+    expect(r.contacts.map((c) => [c.id, c.name, c.phone, c.attributes.count, c.attributes.partlist, c.attributes.deadline])).toEqual([
+      ["imds:9001", "Rina", "6281200001111", "2", "A-2 (rejected); A-1", "2026-12-05"],
+      ["imds:9002", "PT Alpha Jaya", null, "1", "J-1", "the agreed date"],
+    ]);
+    expect(r.noNumber).toEqual(["PT Alpha Jaya"]);
+  });
+  it("WhatsApp parameters never carry line breaks or long space runs", async () => {
+    const { cleanParam } = await import("@/lib/comm/providers/whatsapp-cloud");
+    expect(cleanParam("1. A-1\n2. A-2\tx      y")).toBe("1. A-1 · 2. A-2 · x   y");
+    expect(cleanParam("")).toBe("-");
+  });
+  it("uploads the header document to the media endpoint and uses the returned id", async () => {
+    const { mediaUploader } = await import("@/lib/comm/providers/whatsapp-cloud");
+    let url = "", body: FormData | null = null;
+    const up = mediaUploader({ version: "v23.0", phoneNumberId: "PN", token: "t", fetchImpl: (async (u: string, init: RequestInit) => { url = u; body = init.body as FormData; return new Response(JSON.stringify({ id: "MEDIA9" }), { status: 200 }); }) as unknown as typeof fetch });
+    expect(await up({ ...agendaV1, bytes: new Uint8Array([37, 80, 68, 70]) })).toBe("MEDIA9");
+    expect(url).toBe("https://graph.facebook.com/v23.0/PN/media");
+    expect((body as unknown as FormData).get("messaging_product")).toBe("whatsapp");
+    await expect(up({ ...agendaV1 })).rejects.toThrow("has no stored bytes");
+  });
+});

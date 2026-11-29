@@ -1,4 +1,4 @@
-import { WhatsAppCloudProvider } from "./providers/whatsapp-cloud";
+import { mediaUploader, WhatsAppCloudProvider } from "./providers/whatsapp-cloud";
 import type { Provider } from "./providers/types";
 
 /** Server-only provider selection. Nothing is live unless the owner sets all of these (Vercel env, never NEXT_PUBLIC_):
@@ -7,6 +7,7 @@ import type { Provider } from "./providers/types";
 export function whatsappProvider(): Provider | null {
   const e = process.env;
   if (e.COMM_WA_ENABLED !== "1" || !e.COMM_WA_TOKEN?.trim() || !e.COMM_WA_PHONE_NUMBER_ID?.trim()) return null;
-  return new WhatsAppCloudProvider({ version: e.COMM_WA_GRAPH_VERSION?.trim() || "v23.0", phoneNumberId: e.COMM_WA_PHONE_NUMBER_ID.trim(), token: e.COMM_WA_TOKEN.trim(), timeoutMs: 15_000 });
+  const base = { version: e.COMM_WA_GRAPH_VERSION?.trim() || "v23.0", phoneNumberId: e.COMM_WA_PHONE_NUMBER_ID.trim(), token: e.COMM_WA_TOKEN.trim() };
+  return new WhatsAppCloudProvider({ ...base, timeoutMs: 15_000, mediaId: mediaUploader(base) });
 }
 export const workerEnabled = () => process.env.COMM_WORKER_ENABLED === "1";

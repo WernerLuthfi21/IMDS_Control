@@ -1896,3 +1896,53 @@ html[data-theme="dark"] .mt .jc .jx-error{background:var(--red-bg);color:var(--r
 @media(max-width:560px){.comm-pad{padding:12px}.comm-row{justify-content:flex-start}.comm-grid{grid-template-columns:1fr}}
 .comm-fs{min-inline-size:0;min-width:0;max-width:100%}
 .comm-tbl,.table-scroll{position:relative}
+
+/* ── Light theme: the sidebar follows the page (it stayed dark green before). Dark theme keeps the forest sidebar. ── */
+html:not([data-theme="dark"]) .sidebar{background:var(--surface);border-right:1px solid var(--line);color:var(--ink)}
+html:not([data-theme="dark"]) .sidebar .brand-mark{background:var(--accent);color:var(--surface);box-shadow:none}
+html:not([data-theme="dark"]) .sidebar .brand-title,html:not([data-theme="dark"]) .sidebar .profile-row,html:not([data-theme="dark"]) .sidebar .profile-copy strong{color:var(--ink)}
+html:not([data-theme="dark"]) .sidebar .brand-subtitle,html:not([data-theme="dark"]) .sidebar .nav-group-label,html:not([data-theme="dark"]) .sidebar .profile-copy span,html:not([data-theme="dark"]) .sidebar .confidential{color:var(--muted)}
+html:not([data-theme="dark"]) .sidebar .nav-item{color:var(--ink)}
+html:not([data-theme="dark"]) .sidebar .nav-item svg{color:var(--muted)}
+html:not([data-theme="dark"]) .sidebar .nav-item:hover{background:var(--surface-2);color:var(--ink)}
+html:not([data-theme="dark"]) .sidebar .nav-item:focus-visible{outline:2px solid var(--accent)}
+html:not([data-theme="dark"]) .sidebar .nav-active,html:not([data-theme="dark"]) .sidebar .nav-active:hover{background:var(--accent-soft);color:var(--ink);box-shadow:inset 3px 0 0 var(--accent)}
+html:not([data-theme="dark"]) .sidebar .nav-active svg{color:var(--accent)}
+html:not([data-theme="dark"]) .sidebar .workspace-chip,html:not([data-theme="dark"]) .sidebar .secure-card,html:not([data-theme="dark"]) .sidebar .user-row,html:not([data-theme="dark"]) .sidebar .back-menu{background:var(--surface-2);border-color:var(--line-strong);color:var(--ink)}
+html:not([data-theme="dark"]) .sidebar .secure-card strong,html:not([data-theme="dark"]) .sidebar .secure-card span{color:var(--ink)}
+html:not([data-theme="dark"]) .sidebar .sidebar-bottom{border-top-color:var(--line)}
+html:not([data-theme="dark"]) .sidebar .avatar{background:var(--accent-soft);color:var(--ink)}
+html:not([data-theme="dark"]) .sidebar .mobile-close,html:not([data-theme="dark"]) .sidebar .icon-button{color:var(--ink)}
+html:not([data-theme="dark"]) .sidebar .icon-button:hover{background:var(--surface-2);border-color:var(--line)}
+
+/* ── Judgement fits the screen on laptops and tablets: header and counters stay put, only the case area scrolls. ── */
+@media (min-width:900px) and (min-height:600px){
+  .main-area:has(.jw) .app-footer{display:none}
+  .main-area:has(.jw) .content-area{height:calc(100dvh - 60px);max-height:calc(100dvh - 60px);min-height:0;overflow:hidden;display:flex;flex-direction:column;padding-top:16px;padding-bottom:12px}
+  .jw{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px}
+  .jw>*{flex:none}
+  .jw-head{margin-bottom:0}
+  .jw-fill{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+  .jw-fill.jw-split-host{display:flex;flex-direction:column;overflow:hidden}
+  .jw-fill .jw-split{flex:1;min-height:0}
+  .jw-fill .jw-table{max-height:100%;overflow:auto}
+  .jw-fill .jw-table thead th{position:sticky;top:0;z-index:2;background:var(--surface)}
+}
+.jw,.jw *{min-width:0}
+.jw-table{overflow-x:auto}
+@media (min-width:900px) and (min-height:600px){.jw-fill .jx-groups{max-height:42%;overflow:auto;flex:none}.jw-fill>.jx-bulk-error,.jw-fill>.jx-bulk-notice,.jw-fill>.jx-undo-row{flex:none}.jx-gov{margin:0}}
+@media (min-width:900px) and (min-height:600px) and (max-height:1000px){
+  .jx-gov{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--text-xs)}
+  .js{padding:8px 14px;gap:12px}.js-ring{width:46px;height:46px}.js-nums dt,.js-nums span{font-size:var(--text-xs)}
+  .mt{padding:10px 14px 12px}.mt-dealer{gap:10px}.mt-pile{height:70px}.mt-miko{width:70px;height:70px}
+  .jw-head h1{font-size:var(--text-xl)}.jw-head p{font-size:var(--text-xs)}
+}
+@media (min-width:900px) and (max-height:820px){.jx-gov{display:none}.content-area{padding-top:10px!important}}
+/* Communication header shared by Supplier Follow-up and Campaigns (components/comm/comm-nav.tsx) */
+.comm-head{align-items:flex-start;flex-wrap:wrap}.comm-head-right{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}
+.comm-switch{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.comm-switch-item{display:flex;gap:8px;align-items:center;padding:7px 12px;border-radius:9px;color:var(--muted);min-width:0}
+.comm-switch-item span{display:flex;flex-direction:column;line-height:1.2}.comm-switch-item b{font-size:var(--text-sm);color:var(--ink)}.comm-switch-item small{font-size:var(--text-xs)}
+.comm-switch-item:hover{background:var(--surface)}.comm-switch-item.on{background:var(--surface);box-shadow:inset 0 -2px 0 var(--accent);color:var(--accent)}
+.comm-switch-item:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media(max-width:700px){.comm-head-right{justify-content:flex-start;width:100%}.comm-switch{width:100%}.comm-switch-item{flex:1}.comm-switch-item small{display:none}}

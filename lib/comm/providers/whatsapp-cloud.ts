@@ -9,6 +9,10 @@ import { CAPS } from "./types";
  */
 export type CloudConfig = { version: string; phoneNumberId: string; token: string; timeoutMs: number; fetchImpl?: typeof fetch; mediaId?: (file: SendRequest["files"][number]) => Promise<string> };
 
+/** WhatsApp template text parameters may not contain new lines, tabs or more than four spaces in a row (Meta
+ *  rejects the message otherwise), and are kept short. */
+export const cleanParam = (v: string) => String(v ?? "").replace(/[\r\n\t]+/g, " · ").replace(/ {4,}/g, "   ").trim().slice(0, 1000) || "-";
+
 export function buildTemplatePayload(r: SendRequest, mediaId?: string) {
   if (r.content.channel !== "whatsapp") throw new Error("Not a WhatsApp template.");
   if (!r.providerTemplate) throw new Error("The revision has no approved provider template name.");
@@ -16,7 +20,7 @@ export function buildTemplatePayload(r: SendRequest, mediaId?: string) {
   const h = r.content.header;
   if (h && h.type === "DOCUMENT" && mediaId) components.push({ type: "header", parameters: [{ type: "document", document: { id: mediaId, filename: r.files[0]?.name } }] });
   if (h && h.type === "IMAGE" && mediaId) components.push({ type: "header", parameters: [{ type: "image", image: { id: mediaId } }] });
-  if (r.rendered.params?.length) components.push({ type: "body", parameters: r.rendered.params.map((text) => ({ type: "text", text })) });
+  if (r.rendered.params?.length) components.push({ type: "body", parameters: r.rendered.params.map((text) => ({ type: "text", text: cleanParam(text) })) });
   return { messaging_product: "whatsapp", recipient_type: "individual", to: r.to, type: "template", biz_opaque_callback_data: r.idempotencyKey,
     template: { name: r.providerTemplate, language: { code: r.language }, components } };
 }
@@ -52,4 +56,18 @@ export class WhatsAppCloudProvider implements Provider {
     if (res.status >= 500) return { kind: "timeout_after_send", detail: `HTTP ${res.status}: outcome unknown` };
     return { kind: "rejected", code: String(j.error?.code || res.status), detail: j.error?.message || `HTTP ${res.status}`, retryable: false };
   }
+}
+
+/** Uploads one file to the Cloud API media endpoint (multipart) and returns its media id for the template header. */
+export function mediaUploader(cfg: { version: string; phoneNumberId: string; token: string; fetchImpl?: typeof fetch }) {
+  return async (file: SendRequest["files"][number]) => {
+    if (!file.bytes) throw new Error(`File “${file.name}” has no stored bytes.`);
+    const fd = new FormData();
+    fd.set("messaging_product", "whatsapp"); fd.set("type", file.mime);
+    fd.set("file", new Blob([new Uint8Array(file.bytes)], { type: file.mime }), file.name);
+    const res = await (cfg.fetchImpl || fetch)(`https://graph.facebook.com/${cfg.version}/${cfg.phoneNumberId}/media`, { method: "POST", headers: { Authorization: `Bearer ${cfg.token}` }, body: fd });
+    const j = await res.json().catch(() => ({})) as { id?: string; error?: { message?: string } };
+    if (!res.ok || !j.id) throw new Error("Media upload failed: " + (j.error?.message || "HTTP " + res.status));
+    return j.id;
+  };
 }

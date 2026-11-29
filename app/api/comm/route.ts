@@ -185,6 +185,25 @@ export async function POST(request: NextRequest) {
         await audit(db, auth.userId, "CAMPAIGN_" + String(b.action).toUpperCase().replace("-", "_"), c.id, { parts: b.action === "approve-campaign" ? Object.keys(approvalParts(c, rev)) : undefined });
         return NextResponse.json({ ok: true, status: patch.status });
       }
+      case "import-imds": {
+        // Suppliers with outstanding IMDS parts → contacts (WhatsApp number from the Directory). Consent is not created.
+        const deny = need("consent"); if (deny) return deny;
+        const { syncImdsContacts } = await import("@/lib/comm/imds-sync");
+        const r = await syncImdsContacts(db as never);
+        await audit(db, auth.userId, "IMDS_CONTACTS_IMPORTED", null, { suppliers: r.suppliers, withNumber: r.withNumber });
+        return NextResponse.json(r);
+      }
+      case "bulk-consent": {
+        const deny = need("consent"); if (deny) return deny;
+        const ids = Array.isArray(b.contactIds) ? (b.contactIds as unknown[]).map(String).slice(0, 2000) : [];
+        if (!ids.length) return bad("Select at least one contact.");
+        if (!String(b.source || "").trim() || !String(b.evidence || "").trim()) return bad("Consent needs a source and evidence (e.g. kick-off meeting minutes, supplier reply). Group membership is not consent.");
+        const rows = ids.map((id) => ({ contact_id: id, channel: String(b.channel), purpose: String(b.purpose), granted_at: String(b.grantedAt || now), source: String(b.source), evidence: String(b.evidence), recorded_by: auth.userId }));
+        const { error } = await db.from("comm_consents").insert(rows);
+        if (error) return bad(error.message);
+        await audit(db, auth.userId, "CONSENT_RECORDED_BULK", null, { count: ids.length, channel: b.channel, purpose: b.purpose });
+        return NextResponse.json({ recorded: ids.length });
+      }
       case "upsert-contact": {
         const deny = need("consent"); if (deny) return deny;
         const p = b.contact as Contact;
