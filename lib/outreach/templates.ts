@@ -16,7 +16,8 @@ export const PLACEHOLDERS: Record<Scope, { key: string; label: string; sample: s
   judgement: [
     { key: "name", label: "Contact name", sample: "Bapak Andi" }, { key: "supplier", label: "Supplier", sample: "PT Contoh Komponen" },
     { key: "supplierCode", label: "Supplier code", sample: "S1234" }, { key: "partNo", label: "Part no.", sample: "90910-AB123" },
-    { key: "errorType", label: "Error type", sample: "Mass tolerance range" },
+    { key: "errorType", label: "Error type", sample: "Mass tolerance range" }, { key: "count", label: "Open records", sample: "3" },
+    { key: "partlist", label: "Record list", sample: "1. 90910-AB123 — Mass tolerance range" },
   ],
   custom: [{ key: "name", label: "Recipient name", sample: "Ibu Rina" }, { key: "supplier", label: "Company", sample: "PT Contoh Komponen" }],
 };

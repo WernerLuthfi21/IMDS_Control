@@ -10,7 +10,7 @@ import type { Directory } from "@/lib/followup/directory";
 import type { LibraryFile } from "@/lib/followup/library";
 import type { TrackerDueDates, TrackerModel, TrackerPart } from "@/lib/tracker/shared-master";
 import { DEFAULT_TEMPLATES, PLACEHOLDERS } from "@/lib/outreach/templates";
-import { Automations } from "./auto-send";
+import { AutoSend, Automations } from "./auto-send";
 import { TrackerAutomations } from "./tracker-automations";
 import { TrackerRules } from "./tracker-rules";
 import { useOutreachTemplates } from "./kit";
@@ -91,10 +91,18 @@ function TrackerTemplates({ studio, config, canEdit, save }: { studio: React.Rea
 
 /** WhatsApp → Automate: sender status (WA Relay) on top, then the same blast screen as Manual, sent by the relay. */
 function TrackerWaAuto({ props, dir }: { props: TrackerProps; dir: Directory | null }) {
-  const comm = useComm(props.fixture), ready = Boolean(comm.data?.provider?.relays?.some((r) => r.connected));
+  const comm = useComm(props.fixture), ready = Boolean(comm.data?.provider?.relays?.some((r) => r.connected)), tpl = useOutreachTemplates(props.fixture);
+  const [how, setHow] = useState<"blast" | "auto">("blast");
   return <div className="ob-auto">
-    <section className="ob-step" aria-label="WhatsApp sender"><div className="ob-step-head"><span className="ob-step-n" aria-hidden="true">{ready ? "✓" : 1}</span><h3>Sender · your WhatsApp</h3></div><WaSender data={comm.data} reload={comm.load}/></section>
-    <TrackerWhatsApp parts={props.parts} models={props.models} dir={dir} fixture={props.fixture} auto relayReady={ready} onSent={() => void comm.load()}/>
-    <Automations data={comm.data} reload={comm.load} scope="tracker" channel="whatsapp"/>
+    <div className="ob-seg ob-seg-wrap" role="radiogroup" aria-label="WhatsApp automate">
+      <button type="button" role="radio" aria-checked={how === "blast"} className={how === "blast" ? "on" : ""} onClick={() => setHow("blast")}>Blast a selection now</button>
+      <button type="button" role="radio" aria-checked={how === "auto"} className={how === "auto" ? "on" : ""} onClick={() => setHow("auto")}>Automation — schedule with live data</button>
+    </div>
+    {how === "auto" ? <AutoSend scope="tracker" channel="whatsapp" templates={tpl.list} fixture={props.fixture}
+      audience={{ kind: "live", source: "imds", label: "Suppliers with open parts (not submitted yet or rejected), read from the shared master and the Directory. Each gets their own part list; the list and the parts are refreshed before every run." }}/> : <>
+      <section className="ob-step" aria-label="WhatsApp sender"><div className="ob-step-head"><span className="ob-step-n" aria-hidden="true">{ready ? "✓" : 1}</span><h3>Sender · your WhatsApp</h3></div><WaSender data={comm.data} reload={comm.load}/></section>
+      <TrackerWhatsApp parts={props.parts} models={props.models} dir={dir} fixture={props.fixture} auto relayReady={ready} onSent={() => void comm.load()}/>
+      <Automations data={comm.data} reload={comm.load} scope="tracker" channel="whatsapp"/>
+    </>}
   </div>;
 }

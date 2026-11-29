@@ -9,7 +9,7 @@ import { CAPS, type Provider, type SendRequest, type SendResult } from "./types"
  */
 export class PowerAutomateEmailProvider implements Provider {
   readonly id = "power-automate-email";
-  constructor(private o: { url: string; secret: string | null; source: (r: SendRequest) => "tracker" | "judgement" | "custom"; fetchImpl?: typeof fetch; timeoutMs?: number }) {}
+  constructor(private o: { url: string; secret: string | null; source: (r: SendRequest) => "tracker" | "judgement" | "custom"; senders?: { name: string; email: string }[]; fetchImpl?: typeof fetch; timeoutMs?: number }) {}
   capabilities() { return CAPS.email; }
   async send(r: SendRequest): Promise<SendResult> {
     let payload;
@@ -17,7 +17,7 @@ export class PowerAutomateEmailProvider implements Provider {
       const b64 = (u: Uint8Array) => Buffer.from(u).toString("base64");
       payload = buildSupplierEmailPayload({ source: this.o.source(r), followupId: r.idempotencyKey, supplierCode: "", supplierName: "", to: [r.to], cc: [], subject: r.rendered.subject || "(no subject)",
         body: r.rendered.body + (r.rendered.footer ? "\n\n" + r.rendered.footer : ""), attachments: r.files.filter((f) => f.bytes).map((f) => ({ name: f.name, contentType: f.mime, contentBytes: b64(f.bytes!) })),
-        metadata: { partCount: 0, projects: [], items: 1 } });
+        metadata: { partCount: 0, projects: [], items: 1 }, sender: (this.o.senders || []).find((x) => x.email === r.sender) || null });
       if (r.files.some((f) => !f.bytes)) return { kind: "rejected", code: "FILE_MISSING", detail: "An attachment could not be read; nothing was sent.", retryable: false };
     } catch (e) { return { kind: "rejected", code: "INVALID", detail: e instanceof Error ? e.message : String(e), retryable: false }; }
     const res = await postToFlow(this.o.url, this.o.secret, payload, this.o.fetchImpl, this.o.timeoutMs);

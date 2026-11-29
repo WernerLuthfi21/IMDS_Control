@@ -1,5 +1,6 @@
 import type { Limits, Schedule } from "./types";
 
+
 /** Local calendar parts of an instant in a time zone (IANA), via Intl — no fixed offsets. */
 export function localParts(d: Date, tz: string) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
@@ -22,12 +23,30 @@ export function slotsBetween(s: Schedule, from: Date, to: Date, limits: Limits, 
     const end = s.until ? Math.min(to.getTime(), Date.parse(s.until)) : to.getTime();
     for (let day = new Date(from.getTime() - 86400_000); day.getTime() <= end + 86400_000; day = new Date(day.getTime() + 86400_000)) {
       const lp = localParts(day, limits.tz);
-      if (s.rrule.freq === "weekly" && !(s.rrule.byDay || []).includes(lp.dow)) continue;
+      if (!onDay(s.rrule, lp.date, lp.dow)) continue;
       const t = zonedInstant(lp.date, s.rrule.hour, s.rrule.minute, limits.tz).getTime();
       if (t >= from.getTime() && t <= end && !out.includes(new Date(t).toISOString())) out.push(new Date(t).toISOString());
     }
   }
   return out.filter((iso) => !limits.skipDates.includes(localParts(new Date(iso), limits.tz).date)).sort();
+}
+
+const dayNo = (iso: string) => Math.floor(Date.parse(iso + "T00:00:00Z") / 86400_000);
+/** Does a recurring rule fire on this local date? */
+export function onDay(r: Extract<Schedule, { kind: "recurring" }>["rrule"], date: string, dow: number): boolean {
+  const days = r.byDay || [];
+  if (r.freq === "daily") return !days.length || days.includes(dow);
+  if (r.freq === "weekly") return days.includes(dow);
+  if (r.freq === "biweekly") {
+    if (!days.includes(dow)) return false;
+    const a = r.anchor || date, monday = (n: number) => n - ((new Date(n * 86400_000).getUTCDay() + 6) % 7);
+    return Math.abs(Math.round((monday(dayNo(date)) - monday(dayNo(a))) / 7)) % 2 === 0;
+  }
+  const [y, m, d] = date.split("-").map(Number), last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  if (r.monthDay) return d === Math.min(r.monthDay, last);
+  if (!days.includes(dow)) return false;
+  const w = r.monthWeek || 1;
+  return w === 5 ? d + 7 > last : Math.ceil(d / 7) === w;
 }
 
 /** Inside quiet hours (local)? Quiet "21:00"–"07:00" wraps midnight. */

@@ -10,9 +10,13 @@ function stub() {
       if (req.method() === "GET") return route.fulfill({ json: { role: "admin", provider: { mode: "relay", relays: [{ id: "r1", name: "WA Relay", createdAt: "2026-11-29T00:00:00Z", lastSeen: "2026-11-30T01:00:00Z", connected: true, number: "62812•••111", sentToday: 2, dailyCap: 40, version: "1", qr: null }] }, campaigns: st.campaigns, jobs: [] } });
       if ((req.headers()["content-type"] || "").startsWith("multipart/form-data")) { st.uploads++; return route.fulfill({ json: { id: "f-" + st.uploads, version: 1, name: "agenda.pdf", mime: "application/pdf", size: 9, sha256: "x".repeat(64) } }); }
       const b = req.postDataJSON(); st.posts.push(b);
+      if (b.action === "audience-preview") return route.fulfill({ json: { contacts: [
+        { id: "judgement:S100", name: "Rina", email: "rina@seals.example.invalid", phone: "6281200000101", values: { supplier: "PT Synthetic Seals", supplierCode: "S100", count: "2", partNo: "SYN-0001, SYN-0003", errorType: "Mass tolerance range" } },
+        { id: "judgement:S200", name: "S200", email: null, phone: null, values: { supplier: "S200", supplierCode: "S200", count: "1", partNo: "SYN-0002", errorType: "Substance missing" } }] } });
       if (b.action === "quick-send") {
-        if (b.mode === "schedule") { st.campaigns.push({ id: "c" + st.campaigns.length, name: b.name || "Scheduled", purpose: `outreach-${b.scope}-${b.channel}`, channel: b.channel, status: "active", schedule: b.schedule, audience: { contactIds: (b.recipients || []).map((_: unknown, i: number) => "p" + i) } }); return route.fulfill({ json: { scheduled: true, recipients: (b.recipients || []).length } }); }
-        return route.fulfill({ json: { queued: b.mode === "test" ? 1 : (b.recipients || []).length, skipped: [], note: `${b.mode === "test" ? 1 : (b.recipients || []).length} queued for the WhatsApp relay.` } });
+        if (b.mode === "schedule") { st.campaigns.push({ id: "c" + st.campaigns.length, name: b.name || "Scheduled", purpose: `outreach-${b.scope}-${b.channel}`, channel: b.channel, status: "active", schedule: b.schedule, limits: { dailyCap: b.safety.dailyCap, cooldownHours: 72, quiet: null }, audience: b.live ? { contactIds: [], source: b.source } : { contactIds: (b.recipients || []).map((_: unknown, i: number) => "p" + i) } }); return route.fulfill({ json: { scheduled: true, recipients: (b.recipients || []).length, live: !!b.live } }); }
+        const n = b.mode === "test" || b.live ? 1 : (b.recipients || []).length;
+        return route.fulfill({ json: { queued: n, skipped: [], note: `${n} queued for the WhatsApp relay.` } });
       }
       return route.fulfill({ status: 400, json: { error: "unknown" } });
     });
@@ -69,22 +73,18 @@ test("Custom e-mail manual: Outlook draft per recipient with the dropped file at
   expect(be.st.posts).toEqual([]);
 });
 
-test("Judgement: pick a record once, WhatsApp it automatically with the Directory number", async ({ page }) => {
+test("Judgement WhatsApp automate: the list comes ready from the database; blast now sends to the live list", async ({ page }) => {
   const be = stub(); await be.handle(page);
   page.on("dialog", (d) => void d.accept());
-  await page.goto("/follow-up#judgement/who");
-  const who = page.getByRole("region", { name: "Who needs follow-up" });
-  await expect(who.getByRole("cell", { name: "SYN-0001", exact: true })).toBeVisible();
-  await expect(who.getByLabel("WhatsApp number of S100")).toHaveValue(/0812|62812/);
-  await who.getByLabel("Select SYN-0001").check();
-  await who.getByRole("button", { name: "WhatsApp them" }).click();
-  await page.getByRole("radio", { name: /Automate/ }).click();
-  await expect(page.getByText(/1 of 1 selected record\(s\) have a WhatsApp number/)).toBeVisible();
+  await page.goto("/follow-up#judgement/whatsapp/auto");
+  const table = page.getByRole("table", { name: "Recipients from the database" });
+  await expect(table.getByRole("cell", { name: "PT Synthetic Seals S100" })).toBeVisible();
+  await expect(page.getByText("1 without WhatsApp number")).toBeVisible();
+  await expect(page.getByRole("radio", { name: /refreshed before every run/ })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("button", { name: /Blast now · 1/ }).click();
   await expect(page.getByText(/1 queued/)).toBeVisible();
   const send = be.st.posts.find((p) => p.action === "quick-send")!;
-  expect(send).toMatchObject({ scope: "judgement", channel: "whatsapp", mode: "now" });
-  expect((send.recipients as { values: Record<string, string> }[])[0].values).toMatchObject({ partNo: "SYN-0001", supplierCode: "S100", errorType: "Mass tolerance range" });
+  expect(send).toMatchObject({ scope: "judgement", channel: "whatsapp", mode: "now", source: "judgement", live: true, urgent: true });
   expect(String(send.body)).toContain("{partNo}");
 });
 
@@ -99,12 +99,18 @@ test("Judgement e-mail manual records the follow-up for the picked record; sched
   // Custom e-mail → Automate → weekly schedule.
   await page.goto("/follow-up#custom/email/auto");
   await page.getByLabel(/E-mail addresses · one per line/).fill("andi@seals.example.invalid");
-  await page.getByRole("button", { name: "Schedule…" }).click();
-  await page.getByRole("radio", { name: "Every week" }).click();
-  await page.getByRole("button", { name: "Fri" }).click();
-  await page.getByRole("button", { name: "Save schedule" }).click();
-  await expect(page.getByText(/Scheduled for 1 recipient/)).toBeVisible();
-  await expect(page.getByRole("region", { name: "Your automations" })).toContainText("Every Mon, Fri · 09:00");
+  await page.getByRole("radio", { name: "Repeat" }).click();
+  await page.getByLabel("How often").selectOption("biweekly");
+  await page.getByRole("button", { name: "Fri", exact: true }).click();
+  await page.getByLabel("Time (WIB)").fill("13:30");
+  await page.getByLabel(/Max messages per day/).fill("25");
+  await expect(page.getByText(/Every 2 weeks on Mon, Fri · 13:30 WIB · max 25\/day/)).toBeVisible();
+  await expect(page.getByText(/^Next: /)).toBeVisible();
+  await page.getByRole("button", { name: "Save automation" }).click();
+  await expect(page.getByText(/Automation saved/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your automations" })).toContainText("Every 2 weeks on Mon, Fri · 13:30 WIB");
+  const saved = be.st.posts.find((p) => p.mode === "schedule")!;
+  expect(saved).toMatchObject({ schedule: { kind: "recurring", rrule: { freq: "biweekly", byDay: [1, 5], hour: 13, minute: 30 } }, safety: { dailyCap: 25, cooldownDays: 3, hours: { from: "08:00", to: "17:00" } } });
 });
 
 test("Templates: same editor everywhere; edits are saved with the scope", async ({ page }) => {

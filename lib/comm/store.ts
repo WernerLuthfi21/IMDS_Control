@@ -7,6 +7,8 @@ export interface Store {
   campaign(id: string): Promise<Campaign | null>;
   revision(id: string): Promise<TemplateRevision | null>;
   contacts(ids: string[]): Promise<Contact[]>;
+  /** Everyone of a live audience (comm_contacts.source), read before each run. */
+  contactsBySource(source: string): Promise<Contact[]>;
   consents(contactIds: string[]): Promise<Consent[]>;
   suppressions(): Promise<Suppression[]>;
   file(id: string, version: number): Promise<(FileRef & { available: boolean }) | null>;
@@ -39,6 +41,8 @@ export class MemoryStore implements Store {
   async campaign(id: string) { return this.campaigns.get(id) ?? null; }
   async revision(id: string) { return this.revisions.get(id) ?? null; }
   async contacts(ids: string[]) { return ids.map((i) => this.people.get(i)).filter(Boolean) as Contact[]; }
+  sources = new Map<string, string>();
+  async contactsBySource(source: string) { return [...this.people.values()].filter((p) => this.sources.get(p.id) === source); }
   async consents(ids: string[]) { return this.consentList.filter((c) => ids.includes(c.contactId)); }
   async suppressions() { return this.suppressionList; }
   async file(id: string, version: number) { return this.files.get(id + "@" + version) ?? null; }

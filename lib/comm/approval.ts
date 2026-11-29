@@ -15,7 +15,7 @@ const fileId = (f: FileRef) => `${f.id}@${f.version}:${f.sha256}`;
 export function approvalParts(c: Campaign, rev: TemplateRevision): Record<string, string> {
   return {
     template: h({ id: rev.id, rev: rev.rev, content: rev.content, variables: rev.variables, language: rev.language }),
-    audience: h([...c.audience.contactIds].sort()),
+    audience: h(c.audience.source ? { source: c.audience.source } : [...c.audience.contactIds].sort()),
     files: h({ shared: c.sharedFiles.map(fileId).sort(), personal: Object.entries(c.personalFiles).map(([k, f]) => k + "=" + fileId(f)).sort() }),
     schedule: h({ schedule: c.schedule, limits: c.limits }),
     values: h(c.values || {}),

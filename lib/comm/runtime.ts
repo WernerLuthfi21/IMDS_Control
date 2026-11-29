@@ -1,6 +1,7 @@
 import { mediaUploader, WhatsAppCloudProvider } from "./providers/whatsapp-cloud";
 import type { Provider } from "./providers/types";
 import { PowerAutomateEmailProvider } from "./providers/power-automate-email";
+import { parseSenders } from "@/lib/followup/payload";
 
 /** Server-only provider selection. Nothing is live unless the owner sets all of these (Vercel env, never NEXT_PUBLIC_):
  *  COMM_WORKER_ENABLED=1, COMM_WA_ENABLED=1, COMM_WA_TOKEN, COMM_WA_PHONE_NUMBER_ID (and COMM_WA_APP_SECRET +
@@ -33,7 +34,7 @@ export async function waModeFor(db: import("@supabase/supabase-js").SupabaseClie
 export function emailProvider(): Provider | null {
   const url = process.env.POWER_AUTOMATE_EMAIL_URL?.trim();
   if (!url || !/^https:\/\//.test(url)) return null;
-  return new PowerAutomateEmailProvider({ url, secret: process.env.POWER_AUTOMATE_SECRET?.trim() || null, timeoutMs: 20_000,
+  return new PowerAutomateEmailProvider({ url, secret: process.env.POWER_AUTOMATE_SECRET?.trim() || null, timeoutMs: 20_000, senders: parseSenders(process.env.FOLLOWUP_SENDERS),
     source: (r) => scopeOfPurpose(r.purpose) });
 }
 /** "outreach-tracker-…" / "imds-followup" → tracker; "outreach-judgement-…" → judgement; anything else → custom. */

@@ -9,6 +9,12 @@ export type QuickInput = {
   scope: Scope; channel: Channel; name: string; subject?: string; body: string;
   recipients: QuickRecipient[]; files?: FileRef[];
   mode: "test" | "now" | "schedule"; testTo?: string; schedule?: Schedule;
+  /** Live list from the database, refreshed before every run (recipients are then only used for the preview / test). */
+  source?: "imds" | "judgement";
+  /** Send right away, even outside the WhatsApp sender's hours. */ urgent?: boolean;
+  /** Safety: max per day for this send, skip anyone messaged in the last N days, sending hours (null = any time). */
+  safety?: { dailyCap?: number; cooldownDays?: number; hours?: { from: string; to: string } | null };
+  /** E-mail: the allow-listed mailbox that sends (FOLLOWUP_SENDERS); empty = the flow's own account. */ sender?: string;
 };
 
 const EMAIL = /^[^\s@;,<>]+@[^\s@;,<>]+\.[^\s@;,<>]+$/;
@@ -57,20 +63,34 @@ export const QUICK_LIMITS: Limits = { tz: "Asia/Jakarta", quiet: null, skipDates
 export function buildQuick(i: QuickInput, me: string, now: Date) {
   if (!String(i.body || "").trim()) throw new Error("Write the message first.");
   if (i.channel === "email" && !String(i.subject || "").trim()) throw new Error("Add a subject for the e-mail.");
-  const people = i.mode === "test"
+  const live = i.source && i.mode !== "test";
+  const people = live ? [] : i.mode === "test"
     ? (() => { const to = normalizeAddress(i.channel, i.testTo || ""); if (!to) throw new Error(i.channel === "email" ? "Your e-mail address is needed for the test." : "Type your own WhatsApp number for the test (e.g. 0812…)."); const s = i.recipients[0]; return [{ name: s?.name || "Test", address: to, values: s?.values || {} }]; })()
     : i.recipients.map((r) => ({ ...r, address: normalizeAddress(i.channel, r.address) })).filter((r) => r.address);
-  if (!people.length) throw new Error(i.channel === "email" ? "Add at least one valid e-mail address." : "Add at least one valid WhatsApp number.");
+  if (!people.length && !live) throw new Error(i.channel === "email" ? "Add at least one valid e-mail address." : "Add at least one valid WhatsApp number.");
   if (people.length > 500) throw new Error("At most 500 recipients per send.");
   const contacts: (Contact & { source: string })[] = people.map((p) => ({ id: i.mode === "test" ? contactId("custom", i.channel, "test-" + p.address) : contactId(i.scope, i.channel, p.address), name: String(p.name || p.address).slice(0, 120),
     email: i.channel === "email" ? p.address : undefined, phone: i.channel === "whatsapp" ? p.address : undefined, attributes: Object.fromEntries(Object.entries(p.values || {}).map(([k, v]) => [k, String(v)])), source: "outreach-" + i.scope }));
   const { content, variables } = contentOf(i.channel, i.subject || "", i.body);
   const purpose = purposeOf(i.scope, i.channel), at = now.toISOString();
   const schedule: Schedule = i.mode === "schedule" ? (i.schedule || (() => { throw new Error("Pick when to send."); })()) : { kind: "once", at };
-  if (schedule.kind === "once" && i.mode === "schedule" && Date.parse(schedule.at) < now.getTime() - 60_000) throw new Error("The scheduled time is in the past.");
+  if (schedule.kind === "once" && i.mode === "schedule" && !(Date.parse(schedule.at) > now.getTime() - 60_000)) throw new Error("The scheduled time is in the past.");
+  if (schedule.kind === "recurring") {
+    const r = schedule.rrule;
+    if (!(r.hour >= 0 && r.hour <= 23 && r.minute >= 0 && r.minute <= 59)) throw new Error("Pick a time of day.");
+    if (r.freq !== "daily" && !r.monthDay && !(r.byDay || []).length) throw new Error("Pick at least one day.");
+  }
+  const sf = i.safety || {}, cap = Math.round(Number(sf.dailyCap) || QUICK_LIMITS.dailyCap);
+  if (cap < 1 || cap > 2000) throw new Error("The daily limit must be between 1 and 2,000.");
+  const hours = sf.hours === undefined ? null : sf.hours;
+  const limits: Limits = { ...QUICK_LIMITS, dailyCap: cap, maxBatch: Math.max(cap, 1), cooldownHours: Math.max(0, Math.min(60, Number(sf.cooldownDays) || 0)) * 24,
+    // Sending hours 08:00–17:00 = quiet 17:00–08:00 (messages wait, nothing is dropped).
+    quiet: hours && /^\d\d:\d\d$/.test(hours.from) && /^\d\d:\d\d$/.test(hours.to) && hours.from !== hours.to ? { from: hours.to, to: hours.from } : null };
   const label = (i.mode === "test" ? "Test · " : "") + (String(i.name || "").trim() || (i.channel === "email" ? "E-mail" : "WhatsApp") + " " + at.slice(0, 16).replace("T", " "));
   const revision: Omit<TemplateRevision, "id" | "templateId"> = { rev: 1, language: "en", content, variables, status: "approved", createdBy: me, createdAt: at, approvedBy: me, approvedAt: at };
-  const campaign: Omit<Campaign, "id" | "templateId" | "revisionId"> = { name: label.slice(0, 120), purpose, channel: i.channel, language: "en", sender: "", audience: { contactIds: contacts.map((c) => c.id) },
-    sharedFiles: i.files || [], personalFiles: {}, schedule, limits: QUICK_LIMITS, values: {}, status: "active", createdBy: me };
+  const urgent = i.mode === "test" || (i.mode === "now" && i.urgent);
+  const campaign: Omit<Campaign, "id" | "templateId" | "revisionId"> = { name: label.slice(0, 120), purpose, channel: i.channel, language: "en", sender: String(i.sender || "").slice(0, 120),
+    audience: live ? { contactIds: [], source: i.source } : { contactIds: contacts.map((c) => c.id) },
+    sharedFiles: i.files || [], personalFiles: {}, schedule, limits: i.mode === "test" ? { ...limits, quiet: null, cooldownHours: 0 } : urgent ? { ...limits, quiet: null } : limits, values: urgent ? { __urgent: "1" } : {}, status: "active", createdBy: me };
   return { contacts, purpose, templateName: label.slice(0, 120), revision, campaign };
 }
