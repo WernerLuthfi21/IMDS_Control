@@ -72,8 +72,8 @@ export class SupabaseStore implements Store {
     if (error) throw new Error(error.message);
     return (data || []).length;
   }
-  async claim(limit: number, leaseMs: number, now: string) {
-    const { data, error } = await this.db.rpc("comm_claim_jobs", { p_limit: limit, p_lease_ms: leaseMs, p_now: now }); if (error) throw new Error(error.message);
+  async claim(limit: number, leaseMs: number, now: string, channel?: "email" | "whatsapp") {
+    const { data, error } = await this.db.rpc("comm_claim_jobs", { p_limit: limit, p_lease_ms: leaseMs, p_now: now, p_channel: channel ?? null }); if (error) throw new Error(error.message);
     return ((data as Row[]) || []).map(toJob);
   }
   async update(id: string, token: number, patch: Partial<Job>, basis: string, now: string) {

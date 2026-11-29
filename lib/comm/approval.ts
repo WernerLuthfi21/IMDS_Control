@@ -17,9 +17,10 @@ export function approvalParts(c: Campaign, rev: TemplateRevision): Record<string
 }
 export const hashParts = (p: Record<string, string>) => h(Object.keys(p).sort().map((k) => k + ":" + p[k]));
 
-export function approve(c: Campaign, rev: TemplateRevision, by: string, at: string): Approval {
+export function approve(c: Campaign, rev: TemplateRevision, by: string, at: string, opts: { providerCheck?: boolean } = {}): Approval {
   if (rev.status !== "approved") throw new Error("The template revision must be approved first.");
-  if (c.channel === "whatsapp" && rev.provider?.status !== "approved") throw new Error(`WhatsApp template “${rev.provider?.name || "?"}” is ${rev.provider?.status || "not submitted"} at the provider${rev.provider?.reason ? ": " + rev.provider.reason : ""}.`);
+  // Free text through the relay needs no provider template; the official Cloud API sends only approved templates.
+  if (c.channel === "whatsapp" && opts.providerCheck !== false && rev.provider?.status !== "approved") throw new Error(`WhatsApp template “${rev.provider?.name || "?"}” is ${rev.provider?.status || "not submitted"} at the provider${rev.provider?.reason ? ": " + rev.provider.reason : ""}.`);
   if (rev.createdBy === by) throw new Error("A second person must approve: the author of this revision cannot approve it.");
   const parts = approvalParts(c, rev);
   return { hash: hashParts(parts), parts, by, at };

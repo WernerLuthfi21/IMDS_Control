@@ -17,7 +17,7 @@ export interface Store {
   /** Inserts jobs; an existing idempotency key is left alone (unique). Returns the number inserted. */
   enqueue(jobs: Job[]): Promise<number>;
   /** Atomically claims queued jobs (and claimed jobs whose lease expired before hand-off) with a new fencing token. */
-  claim(limit: number, leaseMs: number, now: string): Promise<Job[]>;
+  claim(limit: number, leaseMs: number, now: string, channel?: "email" | "whatsapp"): Promise<Job[]>;
   /** Every write after claim is fenced: it only applies while the job still carries this token. */
   update(jobId: string, token: number, patch: Partial<Job>, basis: string, now: string): Promise<boolean>;
   attempt(a: Attempt): Promise<void>;
@@ -49,10 +49,11 @@ export class MemoryStore implements Store {
     const r = { id: "run-" + (this.runs.length + 1), campaignId, slot, createdAt: now }; this.runs.push(r); return r;
   }
   async enqueue(jobs: Job[]) { let n = 0; for (const j of jobs) if (![...this.jobs.values()].some((x) => x.idempotencyKey === j.idempotencyKey)) { this.jobs.set(j.id, structuredClone(j)); n++; } return n; }
-  async claim(limit: number, leaseMs: number, now: string) {
+  async claim(limit: number, leaseMs: number, now: string, channel?: "email" | "whatsapp") {
     const out: Job[] = [];
     for (const j of this.jobs.values()) {
       if (out.length >= limit) break;
+      if (channel && j.channel !== channel) continue;
       const free = j.status === "queued" && (!j.leaseUntil || j.leaseUntil <= now);
       const stale = j.status === "claimed" && j.leaseUntil != null && j.leaseUntil <= now;
       if (!free && !stale) continue;

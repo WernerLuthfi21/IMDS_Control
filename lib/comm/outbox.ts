@@ -53,19 +53,22 @@ export async function planRun(store: Store, campaignId: string, slot: string, no
   return { runId: run.id, queued, skipped, problems, duplicateRun: false };
 }
 
-export type WorkerOptions = { now: () => Date; leaseMs: number; batch: number; maxAttempts: number; backoffMs: (n: number) => number; campaignValues?: (c: Campaign) => Record<string, string>; fileBytes?: (f: FileRef) => Promise<Uint8Array | null>; emergencyStop?: () => Promise<boolean> };
+export type WorkerOptions = { channel?: "email" | "whatsapp"; now: () => Date; leaseMs: number; batch: number; maxAttempts: number; backoffMs: (n: number) => number; campaignValues?: (c: Campaign) => Record<string, string>; fileBytes?: (f: FileRef) => Promise<Uint8Array | null>; emergencyStop?: () => Promise<boolean> };
 export type WorkerReport = { claimed: number; accepted: number; skipped: number; failed: number; unknown: number; retried: number; fenced: number; deferred: number };
 
 const TERMINAL = new Set(["accepted", "sent", "delivered", "read", "failed", "skipped", "unknown", "cancelled"]);
 
 /** One worker pass: claim → re-check everything → fence → send → record. Safe to run in parallel. */
-export async function workOnce(store: Store, provider: Provider, o: WorkerOptions): Promise<WorkerReport> {
-  const rep: WorkerReport = { claimed: 0, accepted: 0, skipped: 0, failed: 0, unknown: 0, retried: 0, fenced: 0, deferred: 0 };
-  const iso = () => o.now().toISOString();
+export type Prepared = { job: Job; token: number; campaign: Campaign; revision: TemplateRevision; to: string; files: (FileRef & { bytes?: Uint8Array })[]; request: Parameters<Provider["send"]>[0] };
+
+/** Claim → re-check everything right before dispatch → record the hand-off (fenced). Returns the messages that may
+ *  leave now. Used by the in-process worker and by the WhatsApp relay (a bot on the owner's PC claims through the API). */
+export async function prepareBatch(store: Store, caps: ReturnType<Provider["capabilities"]>, o: WorkerOptions, rep: WorkerReport): Promise<Prepared[]> {
+  const iso = () => o.now().toISOString(), out: Prepared[] = [];
   rep.unknown += await store.expireHandedOff(iso());
-  if (o.emergencyStop && await o.emergencyStop()) return rep;
-  const jobs = await store.claim(o.batch, o.leaseMs, iso());
-  rep.claimed = jobs.length;
+  if (o.emergencyStop && await o.emergencyStop()) return out;
+  const jobs = await store.claim(o.batch, o.leaseMs, iso(), o.channel);
+  rep.claimed += jobs.length;
   for (const j of jobs) {
     const token = j.claimToken!;
     const finish = async (patch: Partial<Job>, basis: string) => { const ok = await store.update(j.id, token, patch, basis, iso()); if (!ok) rep.fenced++; return ok; };
@@ -90,19 +93,34 @@ export async function workOnce(store: Store, provider: Provider, o: WorkerOption
       files.push({ ...cur, bytes: o.fileBytes ? (await o.fileBytes(cur)) ?? undefined : undefined });
     }
     if (fileError) { await finish({ status: "skipped", reason: fileError }, "file check before dispatch"); rep.skipped++; continue; }
-    const caps = provider.capabilities();
     if (files.length > caps.maxFiles || files.some((x) => x.size > caps.maxBytes || !caps.mimes.includes(x.mime))) { await finish({ status: "failed", reason: "Files do not fit the channel: " + caps.note }, "channel limits"); rep.failed++; continue; }
     // Hand-off is recorded (fenced) BEFORE the request leaves: a crash after this point can never cause a blind resend.
     if (!(await finish({ status: "handed_off", attempts: j.attempts + 1 }, "request about to leave"))) continue;
-    const vals = valuesFor(p, o.campaignValues ? o.campaignValues(c) : {});
-    const res = await provider.send({ idempotencyKey: j.idempotencyKey, channel: c.channel, to: (c.channel === "email" ? p.email : p.phone)!, sender: c.sender, content: rev.content, rendered: render(rev.content, vals), language: rev.language, providerTemplate: rev.provider?.name, files });
-    await store.attempt({ jobId: j.id, n: j.attempts + 1, claimToken: token, startedAt: iso(), outcome: res.kind === "accepted" ? "accepted" : res.kind === "rejected" ? "rejected" : res.kind, detail: "detail" in res ? res.detail : res.basis });
-    if (res.kind === "accepted") { if (await finish({ status: "accepted", providerMessageId: res.messageId, reason: undefined }, res.basis)) rep.accepted++; }
-    else if (res.kind === "timeout_after_send") { if (await finish({ status: "unknown", reason: "Outcome unknown: " + res.detail + ". Reconcile with the provider before any resend." }, "ambiguous result")) rep.unknown++; }
-    else if ((res.kind === "error_before_send" || (res.kind === "rejected" && res.retryable)) && j.attempts + 1 < o.maxAttempts) {
-      if (await finish({ status: "queued", claimToken: undefined, leaseUntil: new Date(o.now().getTime() + o.backoffMs(j.attempts + 1)).toISOString(), reason: res.detail }, "retry later (" + res.kind + ")")) rep.retried++;
-    } else if (await finish({ status: "failed", reason: res.kind === "rejected" ? `${res.code}: ${res.detail}` : res.detail }, "provider " + res.kind)) rep.failed++;
+    const vals = valuesFor(p, o.campaignValues ? o.campaignValues(c) : {}), to = (c.channel === "email" ? p.email : p.phone)!;
+    out.push({ job: { ...j, attempts: j.attempts + 1 }, token, campaign: c, revision: rev, to, files,
+      request: { idempotencyKey: j.idempotencyKey, channel: c.channel, to, sender: c.sender, content: rev.content, rendered: render(rev.content, vals), language: rev.language, providerTemplate: rev.provider?.name, files } });
   }
+  return out;
+}
+
+/** Records what happened to one prepared message (fenced on its claim token). */
+export async function recordOutcome(store: Store, pr: Pick<Prepared, "job" | "token">, res: Awaited<ReturnType<Provider["send"]>>, o: Pick<WorkerOptions, "now" | "maxAttempts" | "backoffMs">, rep: WorkerReport) {
+  const iso = () => o.now().toISOString(), j = pr.job, token = pr.token;
+  const finish = async (patch: Partial<Job>, basis: string) => { const ok = await store.update(j.id, token, patch, basis, iso()); if (!ok) rep.fenced++; return ok; };
+  await store.attempt({ jobId: j.id, n: j.attempts, claimToken: token, startedAt: iso(), outcome: res.kind === "accepted" ? "accepted" : res.kind === "rejected" ? "rejected" : res.kind, detail: "detail" in res ? res.detail : res.basis });
+  if (res.kind === "accepted") { if (await finish({ status: "accepted", providerMessageId: res.messageId, reason: undefined }, res.basis)) rep.accepted++; }
+  else if (res.kind === "timeout_after_send") { if (await finish({ status: "unknown", reason: "Outcome unknown: " + res.detail + ". Reconcile with the provider before any resend." }, "ambiguous result")) rep.unknown++; }
+  else if ((res.kind === "error_before_send" || (res.kind === "rejected" && res.retryable)) && j.attempts < o.maxAttempts) {
+    if (await finish({ status: "queued", claimToken: undefined, leaseUntil: new Date(o.now().getTime() + o.backoffMs(j.attempts)).toISOString(), reason: res.detail }, "retry later (" + res.kind + ")")) rep.retried++;
+  } else if (await finish({ status: "failed", reason: res.kind === "rejected" ? `${res.code}: ${res.detail}` : res.detail }, "provider " + res.kind)) rep.failed++;
+}
+
+export const emptyReport = (): WorkerReport => ({ claimed: 0, accepted: 0, skipped: 0, failed: 0, unknown: 0, retried: 0, fenced: 0, deferred: 0 });
+
+/** One worker pass: claim → re-check everything → fence → send → record. Safe to run in parallel. */
+export async function workOnce(store: Store, provider: Provider, o: WorkerOptions): Promise<WorkerReport> {
+  const rep = emptyReport();
+  for (const pr of await prepareBatch(store, provider.capabilities(), o, rep)) await recordOutcome(store, pr, await provider.send(pr.request), o, rep);
   return rep;
 }
 
