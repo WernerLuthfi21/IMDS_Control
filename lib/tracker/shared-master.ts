@@ -170,7 +170,7 @@ export function buildModelRegistry(
       color: /^#[\da-f]{6}$/i.test(preference.color ?? "") ? preference.color! : modelColor(key),
       visible: preference.dash !== false,
       inPdf: preference.pdf !== false,
-      deadline, days: deadline ? Math.ceil((deadline.getTime() - today.getTime()) / DAY) : Infinity,
+      deadline, deadlineIso: deadline ? String(iso) : "", days: deadline ? Math.ceil((deadline.getTime() - today.getTime()) / DAY) : Infinity,
       done: !parts.some(part => isSupplierAction(part.status) || part.status === "review"),
       progress: percent(counts.complete, counts.total),
       counts, parts

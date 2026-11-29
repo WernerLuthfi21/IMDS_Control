@@ -418,6 +418,22 @@ export function TrackerFoundation({ fixture, canEdit = false }: Props) {
               action: "reminder",
             })
           }
+          due={master.dueDates}
+          fixture={Boolean(fixture)}
+          pdf={async (name) => {
+            const { trackerPdf } = await import("@/lib/tracker/pdf-export");
+            const { doc, name: filename } = trackerPdf(
+              {
+                models,
+                due: master.dueDates,
+                refreshedAt: master.snapshot!.refreshedAt,
+                contacts: master.snapshot!.contacts,
+                fixture: Boolean(fixture),
+              },
+              name,
+            );
+            doc.save(filename);
+          }}
         />
       )}
       {readyToReadHash &&

@@ -1,11 +1,10 @@
 "use client";
 
-import { TrackerPartActions } from "./tracker-part-actions";
+import { TrackerSupplierDrawer } from "./tracker-supplier-drawer";
 import { useEffect, useRef, useState } from "react";
 import {
   aggregateSuppliers,
   countParts,
-  dateLabel,
   generalStatuses,
   partStatuses,
   scopeParts,
@@ -13,6 +12,7 @@ import {
   type TrackerPart,
   type TrackerScope,
   type TrackerSupplier,
+  type TrackerDueDates,
 } from "@/lib/tracker/shared-master";
 import type { MasterContact } from "./use-shared-master";
 import { ModelChips, PartCounts, SubmissionBar } from "./tracker-progress";
@@ -27,6 +27,9 @@ type Props = {
   changeScope: (scope: TrackerScope) => void;
   details: (company: string) => string;
   reminder: (company: string) => string;
+  due: TrackerDueDates;
+  fixture: boolean;
+  pdf: (company: string) => Promise<void>;
 };
 
 const sorts = {
@@ -88,8 +91,10 @@ export function TrackerSuppliers({
   onSaved,
   details,
   reminder,
+  due,
+  fixture,
+  pdf,
 }: Props) {
-  const [picked, setPicked] = useState<string[]>([]);
   const [sort, setSort] = useState<Sort>("supplier");
   const [selected, setSelected] = useState("");
   useEffect(() => {
@@ -107,7 +112,6 @@ export function TrackerSuppliers({
       );
     if (match) setSelected(match.company);
   }, [parts]);
-  const [partFilter, setPartFilter] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const base = scopeParts(parts, models, scope);
   const counts = countParts(base);
@@ -256,8 +260,6 @@ export function TrackerSuppliers({
                         className="trk-link"
                         aria-haspopup="dialog"
                         onClick={() => {
-                          setPartFilter("");
-                          setPicked([]);
                           setSelected(s.company);
                         }}
                       >
@@ -307,100 +309,21 @@ export function TrackerSuppliers({
         }}
       >
         {supplier && (
-          <>
-            <div className="trk-row">
-              <h2 id="trk-supplier-title">{supplier.company}</h2>
-              <button className="btn" onClick={() => dialog.current?.close()}>
-                Close
-              </button>
-            </div>
-            <ModelChips keys={supplier.models} models={models} />
-            <SubmissionBar counts={supplier.counts} label={supplier.company} />
-            <label>
-              Part status
-              <select
-                value={partFilter}
-                onChange={(e) => setPartFilter(e.target.value)}
-              >
-                <option value="">All</option>
-                {generalStatuses.map((k) => (
-                  <option key={k} value={k}>
-                    {partStatuses[k].label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {canEdit && (
-              <TrackerPartActions
-                selected={supplier.parts.filter((p) =>
-                  picked.includes(p.masterId),
-                )}
-                actions={[
-                  "set-target",
-                  "to-check",
-                  "stop-run",
-                  "reassign",
-                  "renumber",
-                ]}
-                models={models}
-                parts={parts}
-                contacts={contacts}
-                onSaved={() => {
-                  setPicked([]);
-                  onSaved();
-                }}
-              />
-            )}
-            <div className="trk-table-wrap">
-              <table className="trk-table">
-                <thead>
-                  <tr>
-                    {[
-                      "Part number",
-                      "Part name",
-                      "Model",
-                      "Status",
-                      "Target date",
-                    ].map((h) => (
-                      <th key={h}>{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {supplier.parts
-                    .filter((p) => !partFilter || p.status === partFilter)
-                    .map((p, i) => (
-                      <tr key={p.masterId || i}>
-                        <th>
-                          {canEdit && (
-                            <input
-                              type="checkbox"
-                              aria-label={"Select " + p.partNo}
-                              checked={picked.includes(p.masterId)}
-                              onChange={(e) =>
-                                setPicked((ids) =>
-                                  e.target.checked
-                                    ? [...ids, p.masterId]
-                                    : ids.filter((id) => id !== p.masterId),
-                                )
-                              }
-                            />
-                          )}{" "}
-                          {p.partNo || "—"}
-                        </th>
-                        <td>{p.partName}</td>
-                        <td>{models.find((m) => m.key === p.model)?.label}</td>
-                        <td>{partStatuses[p.status].label}</td>
-                        <td>{p.targetDate ? dateLabel(p.targetDate) : "—"}</td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-            <a className="btn" href={details(supplier.company)}>
-              Open supplier actions and PDF
-            </a>
-          </>
+          <TrackerSupplierDrawer
+            key={supplier.company}
+            supplier={supplier}
+            parts={parts}
+            models={models}
+            contacts={contacts}
+            due={due}
+            canEdit={canEdit}
+            fixture={fixture}
+            onSaved={onSaved}
+            close={() => dialog.current?.close()}
+            pdf={pdf}
+            reminder={reminder(supplier.company)}
+            clarification={details(supplier.company)}
+          />
         )}
       </dialog>
     </>

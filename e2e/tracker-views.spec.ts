@@ -6,7 +6,7 @@ import { auditContrast } from "./contrast";
 import { DEFAULT_CONFIG } from "../lib/followup/center";
 
 const legacySource = readFileSync("private/imds-tracker.html", "utf8");
-const legacySync = readFileSync("private/shared-master-sync.js", "utf8");
+const legacySync = readFileSync("private/whatsapp-core.js", "utf8") + "\n" + readFileSync("private/shared-master-sync.js", "utf8");
 const anchor = "  tryAutoReconnect();\n})();";
 const fixtureSource = legacySource.replace(anchor, () => "  tryAutoReconnect();\n" + legacySync + "\n})();")
   .replaceAll("__IMDS_USER_EMAIL__", "fixture@example.invalid")
@@ -301,4 +301,60 @@ test("reviewing a supplier draft retains the edited message and never dispatches
   await expect(page.locator(".fu-sub:visible")).toHaveValue("Synthetic scoped draft");
   await expect(page.locator(".fu-msg:visible")).toHaveValue("Please review the selected fixture part.");
   expect(dispatch).toEqual([]);
+});
+
+test("supplier drawer: status menu, Actions menu, due dates and Excel are native", async ({ page, context }, info) => {
+  await serveLegacyFixture(context);
+  const ops: Record<string, unknown>[] = [], puts: Record<string, unknown>[] = [];
+  await page.route("**/api/imds-master/part-ops", route => { ops.push(route.request().postDataJSON()); return route.fulfill({ json: { updated: 2 } }); });
+  await page.route("**/api/imds-master/settings", route => {
+    if (route.request().method() === "PUT") { puts.push(route.request().postDataJSON()); return route.fulfill({ json: { version: 2 } }); }
+    return route.fallback();
+  });
+  const seals = trackerFixture.snapshot.rows.slice(2, 4).map(r => r.id);
+  await page.goto("/tracker-migration/fixture#suppliers");
+  await page.getByRole("button", { name: "Fixture Seals", exact: true }).click();
+  const drawer = page.getByRole("dialog", { name: "Fixture Seals" });
+  // Status menu: one consolidated part = both master IDs.
+  await drawer.getByRole("button", { name: /^Status of FIX-201/ }).click();
+  const menu = page.getByRole("menu", { name: "Status of FIX-201" });
+  await expect(menu.getByRole("menuitem")).toHaveText([/Not Submitted Yet/, /Working/, /Accepted \(Submitted\)/, /Rejected/]);
+  await page.screenshot({ path: info.outputPath("react-drawer-status-menu.png") });
+  await menu.getByRole("menuitem", { name: /Working/ }).click();
+  await expect.poll(() => ops.length).toBe(1);
+  expect(ops[0]).toEqual({ action: "set-status", ids: seals, status: "WORKING" });
+  await expect(drawer.getByRole("status")).toContainText("Working");
+  // Actions menu: renumber is one master row at a time; Escape returns focus.
+  const actions = drawer.getByRole("button", { name: "More actions for FIX-201" });
+  await actions.click();
+  await expect(page.getByRole("menuitem", { name: /Change part number/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(actions).toBeFocused();
+  await expect(drawer).toBeVisible();
+  // Stop run from the row menu opens the confirmation; cancelling sends nothing.
+  await actions.click();
+  await page.getByRole("menuitem", { name: /Stop run/ }).click();
+  await page.getByRole("dialog", { name: /Stop run/ }).getByRole("button", { name: "Cancel" }).click();
+  expect(ops).toHaveLength(1);
+  // Supplier due date → Apply to all parts of the model.
+  await drawer.getByRole("button", { name: /Apply to all 1 part/ }).click();
+  await expect.poll(() => ops.length).toBe(2);
+  expect(ops[1]).toEqual({ action: "set-target", ids: seals, date: trackerFixture.dueDates.models["SYNTH-01"] });
+  await drawer.getByLabel("Supplier due date for SYNTH-01").fill("2026-12-20");
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toMatchObject({ key: "due_dates", baseVersion: trackerFixture.dueDates.version, value: { suppliers: { "Fixture Seals|SYNTH-01": "2026-12-20" } } });
+  // Export Excel: same sheet, header and rows as the legacy export.
+  const [download] = await Promise.all([page.waitForEvent("download"), drawer.getByRole("button", { name: "Export Excel" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^IMDS_Fixture_Seals_\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const wb = new Workbook(); await wb.xlsx.readFile(await download.path());
+  const ws = wb.getWorksheet("Part list")!;
+  expect(ws.getRow(1).getCell(1).value).toBe("Fixture Seals (FIXTURE-SEALS)");
+  expect((ws.getRow(4).values as unknown[]).slice(1)).toEqual(["NO.", "MODEL", "PART NO.", "PART NAME", "PART STATUS", "STATUS GROUP", "TARGET DATE", "SUPPLIER PLAN DATE", "ID / VER", "STATUS DATE", "COMMENT", "SUPPLIER PLANNED SUBMISSION DATE (FILL IN)"]);
+  expect(ws.getRow(5).getCell(3).value).toBe("FIX-201");
+  expect(ws.getRow(5).getCell(6).value).toBe("REJECTED");
+  // Search ignores dashes.
+  await drawer.getByLabel("Find a part number or name").fill("fix201");
+  await expect(drawer.getByRole("row", { name: /FIX-201/ })).toBeVisible();
 });

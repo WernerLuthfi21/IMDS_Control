@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { forwardRef, useId, useImperativeHandle, useRef, useState, type FormEvent } from "react";
 import {
+  MANUAL_STATUSES,
   RESOLVE_STATUSES,
   validate,
   type Action,
@@ -21,6 +22,8 @@ const labels: Record<Action, string> = {
   renumber: "Change part number",
   resolve: "Return to Tracker",
   restore: "Restore part",
+  "set-status": "Set status",
+  "follow-workbook": "Follow the workbook again",
 };
 const reasons = [
   "Supplier says this part is not theirs",
@@ -36,16 +39,21 @@ type Props = {
   parts: TrackerPart[];
   contacts: MasterContact[];
   onSaved: () => void;
+  /** Hide the row of action buttons (the drawer shows its own bulk bar). */
+  hideButtons?: boolean;
 };
 
-export function TrackerPartActions({
-  selected,
+export type PartActionsHandle = { open: (action: Action, parts: TrackerPart[]) => void };
+
+export const TrackerPartActions = forwardRef<PartActionsHandle, Props>(function TrackerPartActions({
+  selected: chosen,
+  hideButtons,
   actions,
   models,
   parts,
   contacts,
   onSaved,
-}: Props) {
+}, ref) {
   const [action, setAction] = useState<Action | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -53,6 +61,17 @@ export function TrackerPartActions({
   const companiesId=useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
+  const [override, setOverride] = useState<TrackerPart[] | null>(null);
+  const selected = override ?? chosen;
+  // Row menus open one action for given parts without changing the selection.
+  useImperativeHandle(ref, () => ({
+    open(next, list) {
+      setOverride(list);
+      setMessage("");
+      setAction(next);
+      dialog.current?.showModal();
+    },
+  }), []);
   const subject =
     selected.length === 1 ? selected[0].partNo : selected.length + " parts";
   const ids = [...new Set(selected.flatMap((p) => p.sourceIds))];
@@ -72,7 +91,7 @@ export function TrackerPartActions({
       options.partNo = value("partNo");
       options.partName = value("partName");
     }
-    if (action === "resolve") options.status = value("status");
+    if (action === "resolve" || action === "set-status") options.status = value("status");
     if (action === "resolve" || action === "reassign") {
       const company = value("company");
       if (company && selected.some((p) => p.company !== company)) {
@@ -125,7 +144,7 @@ export function TrackerPartActions({
   }
   return (
     <>
-      <div className="trk-row" aria-label="Part actions">
+      {!hideButtons && <div className="trk-row" aria-label="Part actions">
         {actions.map((item) => (
           <button
             type="button"
@@ -143,7 +162,7 @@ export function TrackerPartActions({
             {labels[item]}
           </button>
         ))}
-      </div>
+      </div>}
       {!action && message && <p role="status">{message}</p>}
       <dialog
         ref={dialog}
@@ -152,7 +171,7 @@ export function TrackerPartActions({
         onCancel={(e) => {
           if (busy) e.preventDefault();
         }}
-        onClose={() => setAction(null)}
+        onClose={() => { setAction(null); setOverride(null); }}
       >
         {action && (
           <form key={action} onSubmit={apply}>
@@ -226,6 +245,20 @@ export function TrackerPartActions({
                 </select>
               </label>
             )}
+            {action === "set-status" && (
+              <label>
+                Status
+                <select name="status" required defaultValue="">
+                  <option value="" disabled>Choose a status</option>
+                  {MANUAL_STATUSES.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {action === "follow-workbook" && (
+              <p>The status of these parts follows the workbook again from the next import. Nothing else changes.</p>
+            )}
             {action === "renumber" && (
               <>
                 <label>
@@ -243,7 +276,7 @@ export function TrackerPartActions({
                 </label>
               </>
             )}
-            {action !== "set-target" && (
+            {action !== "set-target" && action !== "follow-workbook" && (
               <label>
                 {action === "stop-run" ? "Reason" : "Note (optional)"}
                 <textarea
@@ -272,4 +305,4 @@ export function TrackerPartActions({
       </dialog>
     </>
   );
-}
+});
