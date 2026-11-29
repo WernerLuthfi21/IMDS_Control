@@ -7,7 +7,7 @@ describe("security headers", () => {
     expect(csp).toMatch(/default-src 'self'/);
     expect(csp).toMatch(/frame-ancestors 'none'/);
     expect(csp).toMatch(/object-src 'none'/);
-    expect(csp).toMatch(/connect-src 'self' https:\/\/abc\.supabase\.co wss:\/\/abc\.supabase\.co/);
+    expect(csp).toMatch(/connect-src 'self' blob: https:\/\/abc\.supabase\.co wss:\/\/abc\.supabase\.co/); // blob: lets three.js read textures embedded in the Miko model
     expect(csp).not.toMatch(/cdnjs|jsdelivr|googleapis|unsafe-eval/);
   });
   it("tracker: only its own CDNs and Microsoft endpoints are added", () => {

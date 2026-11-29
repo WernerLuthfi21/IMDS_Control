@@ -24,7 +24,7 @@ export function contentSecurityPolicy(opts: { dev: boolean; supabaseUrl?: string
     "style-src": ["'self'", "'unsafe-inline'", ...trackerFonts],
     "img-src": ["'self'", "data:", "blob:", ...(sb ? [sb] : [])],
     "font-src": ["'self'", "data:", ...(opts.tracker ? ["https://fonts.gstatic.com"] : [])],
-    "connect-src": ["'self'", ...(sb ? [sb] : []), ...(sbWs ? [sbWs] : []), ...(opts.dev ? ["ws:"] : []), "https://vercel.live", ...trackerConnect],
+    "connect-src": ["'self'", "blob:", ...(sb ? [sb] : []), ...(sbWs ? [sbWs] : []), ...(opts.dev ? ["ws:"] : []), "https://vercel.live", ...trackerConnect],
     "frame-src": ["'self'", "https://vercel.live", ...(opts.tracker ? ["https://login.microsoftonline.com"] : [])],
     "worker-src": ["'self'", "blob:"],
     "object-src": ["'none'"],

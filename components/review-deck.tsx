@@ -6,6 +6,7 @@ import { classifyCase, evidenceOf, NEED_LABEL, NEED_ORDER, type ReviewNeed } fro
 import { rememberAnswer, runCheck, saveJudgement } from "@/lib/judgement/client-save";
 import { answerKey, mergeAnswer, type DeckAnswers } from "@/lib/judgement/deck";
 import { CatMascot, type CatMood } from "@/components/cat-mascot";
+import { Miko3D } from "@/components/miko/miko-3d";
 import { CaseContext } from "@/components/case-context";
 import { Decks, Piles, PILE_LABEL, type PileKind, type PileTop } from "@/components/miko-table";
 import type { PileCounts } from "@/lib/judgement/piles";
@@ -300,7 +301,7 @@ export function ReviewDeck({ rows, canEdit, active = true, history, onSaved, onO
 
   return <section className="mt" aria-label="Miko's judgement table">
     <header className="mt-dealer">
-      <span className="mt-miko"><button type="button" className="mt-miko-btn" onClick={() => setHelp((v) => !v)} aria-expanded={help} aria-controls="mt-help" aria-label={`Miko: ${say[0]}. Show status and shortcuts`}><CatMascot mood={mood} size={62}/></button></span>
+      <span className="mt-miko"><button type="button" className="mt-miko-btn" onClick={() => setHelp((v) => !v)} aria-expanded={help} aria-controls="mt-help" aria-label={`Miko: ${say[0]}. Show status and shortcuts`}><Miko3D mood={mood} size={78} wave={help ? 1 : 0}/></button></span>
       {help && <div className="mt-help" id="mt-help" role="dialog" aria-label="Miko — status and shortcuts" onKeyDown={(e) => { if (e.key === "Escape") setHelp(false); }}>
         <button type="button" className="mt-help-x" onClick={() => setHelp(false)} aria-label="Close"><X size={14}/></button>
         <h3>{say[0]}</h3><p>{say[1]}</p>

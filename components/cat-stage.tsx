@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { CatMascot, type CatMood } from "@/components/cat-mascot";
+import type { CatMood } from "@/components/cat-mascot";
+import { Miko3D } from "@/components/miko/miko-3d";
 
 /**
- * Just Miko: breathes softly, eyes and head follow the pointer, a tap makes Miko hop and talk.
- * Static when the user prefers reduced motion.
+ * Miko in 3D: the clip follows the mood, the head follows the pointer, a tap makes Miko wave and talk.
+ * Resting pose when the user prefers reduced motion; the SVG Miko without WebGL.
  */
 const LINES: Record<CatMood, string[]> = {
   idle: ["Meow! Shall I check the queue?", "Purr… ready when you are.", "Tap Preview and I'll sort them out."],
@@ -55,7 +56,7 @@ export function CatStage({ mood, size = 112 }: { mood: CatMood; size?: number })
 
   return <div className="cat-stage" ref={ref} style={{ width: size, height: size }}>
     <button type="button" className={"cat-poke" + (hop ? " hop-" + (hop % 2) : "")} onClick={poke} aria-label={"Miko the auto-judge cat. " + LINES[mood][0]}>
-      <CatMascot mood={mood} size={size} look={look}/>
+      <Miko3D mood={mood} size={size} look={look} wave={hop}/>
     </button>
     {say && <span className="cat-say" role="status">{say}</span>}
   </div>;
