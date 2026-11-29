@@ -154,5 +154,8 @@ Open findings (owner decision, Tracker is approved UI):
 
 - WhatsApp relay (free path):
   - `COMM_WA_RELAY_TOKEN` (≥ 24 characters, server-only, compared in constant time) authorises the bot on the owner's PC; it can only claim jobs that already passed approval and the pre-dispatch checks, and report outcomes.
+  - One-click pairing: an admin's *Set up WhatsApp relay* creates a per-relay random token (32 bytes). It exists only inside the downloaded installer; the database keeps its SHA-256 hash (`comm_relays`, RLS on, no user policies, service role only). *Remove* revokes it at once and the bot exits on the next 401.
+  - The relay can download only its own three files (`index.mjs`, `package.json`, `package-lock.json`, allowlist) with its token. The pairing QR is shown to admins only and only while fresh (≤ 60 s).
+  - The installer fetches Node.js only from nodejs.org and the bot only from this app over HTTPS.
   - The bot keeps its WhatsApp session in `tools/wa-relay/auth` (git-ignored), logs masked numbers only, and never stores message history.
   - Unofficial client: the owner accepted the number-restriction risk (2026-11-29) and uses a dedicated number.

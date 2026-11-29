@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import QRCode from "qrcode";
 import { SettingsTabs } from "@/components/settings-tabs";
 import type { Campaign, Channel, Contact, Content, FileRef, Limits, Schedule, TemplateRevision, VariableDef } from "@/lib/comm/types";
 
 type Consent = { id: string; contact_id: string; channel: Channel; purpose: string; granted_at: string; source: string; evidence: string; revoked_at: string | null };
 type FileRow = { id: string; version: number; name: string; mime: string; size: number; sha256: string; owner_contact_id: string | null; available: boolean };
 type JobRow = { id: string; campaign_id: string; contact_id: string; channel: Channel; status: string; reason: string | null; attempts: number; updated_at: string; history: { at: string; status: string; basis: string }[] };
+type RelayRow = { id: string; name: string; createdAt: string; lastSeen: string | null; connected: boolean; number: string; sentToday: number; dailyCap: number; version: string; qr: string | null };
 type Caps = Record<Channel, { maxFiles: number; maxBytes: number; mimes: string[]; note: string }>;
 type Data = {
   role: string; me: string; can: Record<string, boolean>; templates: { id: string; name: string; purpose: string; channel: Channel; archived_at: string | null; created_by: string }[];
-  revisions: TemplateRevision[]; campaigns: (Campaign & { changed: string[]; version?: number })[]; contacts: Contact[]; consents: Consent[]; files: FileRow[]; jobs: JobRow[]; caps: Caps; provider: { whatsapp: boolean; worker: boolean; mode?: "relay" | "cloud" | "off"; relay?: { at: string; connected?: boolean; number?: string; sentToday?: number; dailyCap?: number } | null };
+  revisions: TemplateRevision[]; campaigns: (Campaign & { changed: string[]; version?: number })[]; contacts: Contact[]; consents: Consent[]; files: FileRow[]; jobs: JobRow[]; caps: Caps; provider: { whatsapp: boolean; worker: boolean; mode?: "relay" | "cloud" | "off"; relay?: { at: string; connected?: boolean; number?: string; sentToday?: number; dailyCap?: number } | null; relays?: RelayRow[] };
 };
 type Preview = { perRecipient: { contactId: string; name: string; address?: string; rendered: { subject?: string; body: string; footer?: string }; missing: { field: string; message: string }[]; files: string[]; fileError?: string; consent: boolean }[];
   slots: string[]; cost: { usd: number; withinCap: boolean }; channelWarning: string | null; problems: string[] };
@@ -63,6 +65,7 @@ export function CommStudio() {
       <span className="muted small">Role: {data.role}. Approval needs a second person.</span>
     </div>
     <SettingsTabs compact syncHash label="Communication sections" tabs={[
+      { id: "relay", label: "WhatsApp relay", hint: "Set up in 3 steps", content: <RelaySetup data={data} reload={load}/> },
       { id: "campaigns", label: "Campaigns", hint: "Audience, schedule, approval", content: <Campaigns data={data} reload={load}/> },
       { id: "templates", label: "Templates", hint: "Versions and approval", content: <Templates data={data} reload={load}/> },
       { id: "contacts", label: "Contacts & consent", hint: "Per channel and purpose", content: <Contacts data={data} reload={load}/> },
@@ -322,5 +325,53 @@ function Activity({ data }: { data: Data }) {
           {open === j.id && <ol className="small">{j.history.map((h, i) => <li key={i}>{new Date(h.at).toLocaleString("en-GB")} · {LABEL[h.status] || h.status} · {h.basis}</li>)}</ol>}</td>
         <td className="small">{last?.basis}</td><td>{new Date(j.updated_at).toLocaleString("en-GB")}</td></tr>; })}
     </tbody></table></div>
+  </section>;
+}
+
+/** Three-step pairing: download the installer (it carries a fresh token), run it, scan the QR shown here. */
+function RelaySetup({ data, reload }: { data: Data; reload: () => Promise<void> }) {
+  const relays = data.provider.relays || [], admin = data.role === "admin";
+  const live = relays.find((r) => r.connected), pending = relays.find((r) => !r.connected);
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState<{ k: "ok" | "err"; t: string } | null>(null);
+  const [files, setFiles] = useState<{ windows: string; unix: string } | null>(null);
+  const [svg, setSvg] = useState(""), [watch, setWatch] = useState(false);
+  const qr = pending?.qr || null;
+  useEffect(() => { let on = true; if (qr) QRCode.toString(qr, { type: "svg", margin: 1, width: 240 }).then((x) => { if (on) setSvg(x); }, () => setSvg("")); return () => { on = false; }; }, [qr]);
+  // While pairing, refresh every 4 s (stops after 15 minutes or once connected).
+  useEffect(() => { if (!watch || live) return; const t = window.setInterval(() => void reload(), 4000), stop = window.setTimeout(() => setWatch(false), 15 * 60_000); return () => { window.clearInterval(t); window.clearTimeout(stop); }; }, [watch, live, reload]);
+  const save = (text: string, name: string) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
+  const isMac = typeof navigator !== "undefined" && /Mac|Linux/i.test(navigator.userAgent) && !/Windows/i.test(navigator.userAgent);
+  async function create() {
+    if (busy) return; setBusy(true); setMsg(null);
+    try { const j = await call({ action: "create-relay", name: "WA Relay" }); setFiles({ windows: j.windows, unix: j.unix });
+      if (isMac) save(j.unix, "setup-imds-wa-relay.sh"); else save(j.windows, "setup-imds-wa-relay.cmd");
+      setWatch(true); setMsg({ k: "ok", t: "Installer downloaded. Run it on the PC that will stay on (step 2)." }); await reload(); }
+    catch (e) { setMsg({ k: "err", t: (e as Error).message }); } finally { setBusy(false); }
+  }
+  async function remove(id: string) { if (!window.confirm("Remove this relay? It stops sending and must be set up again.")) return; try { await call({ action: "revoke-relay", id }); await reload(); } catch (e) { setMsg({ k: "err", t: (e as Error).message }); } }
+  const step = live ? 4 : qr ? 3 : pending ? 2 : 1;
+  return <section className="simple-card comm-pad" aria-label="WhatsApp relay setup">
+    <p className="muted small">Free automatic WhatsApp: a small program on a PC that stays on sends the approved, consented messages from a <b>dedicated</b> WhatsApp number (not your personal or the main office number). WhatsApp may restrict numbers that send automatically, so keep the daily limit low.</p>
+    <ol className="comm-steps">
+      <li className={step > 1 ? "done" : step === 1 ? "now" : ""}><b>Download the installer</b>
+        <span>One file with everything it needs. Keep it private: it contains this relay&apos;s key.</span>
+        {admin ? <div className="comm-row comm-actions"><button type="button" className="btn btn-primary" disabled={busy} onClick={() => void create()}>{relays.length ? "Set up another PC" : "Set up WhatsApp relay"}</button>
+          {files && <><button type="button" className="btn btn-sm" onClick={() => save(files.windows, "setup-imds-wa-relay.cmd")}>Windows file again</button><button type="button" className="btn btn-sm" onClick={() => save(files.unix, "setup-imds-wa-relay.sh")}>macOS / Linux file</button></>}</div>
+          : <span className="muted small">An admin sets this up.</span>}</li>
+      <li className={step > 2 ? "done" : step === 2 ? "now" : ""}><b>Run it on the PC</b>
+        <span>Windows: double-click <code>setup-imds-wa-relay.cmd</code>. If Windows warns, choose <i>More info → Run anyway</i>. It installs everything (about 2 minutes) and starts automatically every time the PC logs on. macOS/Linux: <code>bash setup-imds-wa-relay.sh</code>.</span></li>
+      <li className={step > 3 ? "done" : step === 3 ? "now" : ""}><b>Scan the QR with the WhatsApp phone</b>
+        <span>WhatsApp → Linked devices → Link a device. The QR appears here within a minute of step 2.</span>
+        {step === 3 && svg && <div className="comm-qr" role="img" aria-label="WhatsApp pairing QR code" dangerouslySetInnerHTML={{ __html: svg }}/>}
+        {step === 2 && <p className="muted small" role="status">Waiting for the PC…</p>}</li>
+      <li className={live ? "done now" : ""}><b>Connected</b>
+        <span>{live ? `Sending from ${live.number || "your number"} · ${live.sentToday}/${live.dailyCap || "?"} today · last seen ${live.lastSeen ? new Date(live.lastSeen).toLocaleTimeString("en-GB") : "—"}` : "Then import suppliers, record consent and activate a campaign (tabs on the right)."}</span></li>
+    </ol>
+    {msg && <p role={msg.k === "err" ? "alert" : "status"} className={msg.k === "err" ? "comm-err" : "comm-ok"}>{msg.t}</p>}
+    {relays.length > 0 && <div className="comm-tbl"><table className="register-table"><thead><tr><th scope="col">Relay</th><th scope="col">Status</th><th scope="col">Today</th><th scope="col"><span className="sr-only">Remove</span></th></tr></thead><tbody>
+      {relays.map((r) => <tr key={r.id}><th scope="row">{r.name}<div className="muted small">set up {new Date(r.createdAt).toLocaleDateString("en-GB")}{r.version ? " · v" + r.version : ""}</div></th>
+        <td><span className={"status " + (r.connected ? "status-green" : "status-amber")}>{r.connected ? "Connected " + r.number : r.lastSeen ? "Not connected" : "Waiting for the PC"}</span></td>
+        <td>{r.sentToday}/{r.dailyCap || "—"}</td><td>{admin && <button type="button" className="btn btn-sm" onClick={() => void remove(r.id)}>Remove</button>}</td></tr>)}
+    </tbody></table></div>}
   </section>;
 }

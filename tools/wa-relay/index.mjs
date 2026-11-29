@@ -45,6 +45,7 @@ const bump = () => { if (state.day !== today()) state = { day: today(), sent: 0 
 async function api(action, body = {}) {
   const r = await fetch(cfg.url + "/api/comm/relay", { method: "POST", headers: { Authorization: "Bearer " + cfg.token, "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { log("This relay was removed on the Campaigns page (or the token is wrong). Stopping."); process.exit(3); }
   if (!r.ok) throw new Error(`${action}: ${j.error || "HTTP " + r.status}`);
   return j;
 }
@@ -59,7 +60,11 @@ async function connect() {
   sock = makeWASocket({ auth, version, browser: B.Browsers.windows("IMDS Relay"), printQRInTerminal: false, markOnlineOnConnect: false, syncFullHistory: false, logger: require("pino")({ level: "warn" }) });
   sock.ev.on("creds.update", saveCreds);
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
-    if (qr) { log("Scan this QR in WhatsApp → Linked devices → Link a device:"); require("qrcode-terminal").generate(qr, { small: true }); }
+    if (qr) {
+      log("Scan the QR on the Campaigns page (or this one) in WhatsApp → Linked devices → Link a device:");
+      require("qrcode-terminal").generate(qr, { small: true });
+      api("qr", { qr }).catch((e) => log("qr:", e.message));
+    }
     if (connection === "open") { connected = true; myNumber = (sock.user?.id || "").split(":")[0].split("@")[0]; log("Connected as " + mask(myNumber)); void beat(); }
     if (connection === "close") {
       connected = false;

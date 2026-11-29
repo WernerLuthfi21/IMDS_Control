@@ -11,10 +11,10 @@ import { auditContrast } from "./contrast";
 // SYNTHETIC stateful stand-in for /api/comm (no Supabase): same lib/comm rules as the route. Two people: the page
 // user ("me") and a second approver whose actions the stub applies when asked.
 function backend() {
-  const st = { me: "u-author", templates: [] as Record<string, unknown>[], revisions: [] as TemplateRevision[], campaigns: [] as (Campaign & { version: number })[], contacts: [] as Contact[], consents: [] as (Consent & { id: string; contact_id: string; revoked_at: string | null })[], files: [] as Record<string, unknown>[], calls: [] as string[] };
+  const st = { me: "u-author", templates: [] as Record<string, unknown>[], revisions: [] as TemplateRevision[], campaigns: [] as (Campaign & { version: number })[], contacts: [] as Contact[], consents: [] as (Consent & { id: string; contact_id: string; revoked_at: string | null })[], files: [] as Record<string, unknown>[], relays: [] as Record<string, unknown>[], calls: [] as string[] };
   const view = () => ({ role: "admin", me: st.me, can: { compose: true, approve: true, schedule: true, send: true, stop: true, audit: true, consent: true }, templates: st.templates, revisions: st.revisions,
     campaigns: st.campaigns.map((c) => { const r = st.revisions.find((x) => x.id === c.revisionId); return { ...c, changed: r ? changedSinceApproval(c, r) : [] }; }), contacts: st.contacts,
-    consents: st.consents, files: st.files, jobs: [], caps: CAPS, provider: { whatsapp: false, worker: false } });
+    consents: st.consents, files: st.files, jobs: [], caps: CAPS, provider: { whatsapp: false, worker: false, mode: st.relays.length ? "relay" : "off", relays: st.relays } });
   async function handle(page: Page) {
     await page.route("**/api/comm", async (route) => {
       const req = route.request();
@@ -54,6 +54,8 @@ function backend() {
           c.approval = approve(c, r, st.me, now); c.status = "approved"; return route.fulfill({ json: { ok: true } }); }
         case "activate": { const c = st.campaigns.find((x) => x.id === b.id)!, r = st.revisions.find((x) => x.id === c.revisionId)!; const ch = changedSinceApproval(c, r);
           if (ch.length) return route.fulfill({ status: 409, json: { error: "Changed since approval: " + ch.join(", ") + ". Approve again." } }); c.status = "active"; return route.fulfill({ json: { ok: true, status: "active" } }); }
+        case "create-relay": st.relays.push({ id: "r1", name: "WA Relay", createdAt: "2026-11-29T15:00:00Z", lastSeen: null, connected: false, number: "", sentToday: 0, dailyCap: 0, version: "", qr: null });
+          return route.fulfill({ json: { id: "r1", windows: "@echo off\r\nrem synthetic", unix: "#!/usr/bin/env bash" } });
         default: return route.fulfill({ status: 400, json: { error: "unknown" } });
       }
     });
@@ -148,7 +150,21 @@ test("non-IMDS training invitation through the UI: template, agenda, consent, H-
 for (const theme of ["light", "dark"] as const) test(`Communications page passes the contrast audit in ${theme}`, async ({ page }) => {
   const be = backend(); await be.handle(page);
   await page.addInitScript((t) => { try { localStorage.setItem("imds-theme", t); } catch { /* blocked */ } }, theme);
-  await page.goto("/communications");
+  await page.goto("/communications#campaigns");
   await expect(page.getByRole("region", { name: "Campaign editor" })).toBeVisible();
+  expect(await auditContrast(page)).toEqual([]);
+});
+
+test("WhatsApp relay: download the installer, the QR appears on the page, then Connected", async ({ page }) => {
+  const be = backend(); await be.handle(page);
+  await page.goto("/communications#relay");
+  const box = page.getByRole("region", { name: "WhatsApp relay setup" });
+  const [dl] = await Promise.all([page.waitForEvent("download"), box.getByRole("button", { name: "Set up WhatsApp relay" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^setup-imds-wa-relay\.(cmd|sh)$/);
+  await expect(box.getByText("Waiting for the PC…")).toBeVisible();
+  Object.assign(be.st.relays[0], { qr: "2@SYNTHETIC-PAIRING-CODE", lastSeen: "2026-11-29T15:01:00Z" });
+  await expect(box.getByRole("img", { name: "WhatsApp pairing QR code" })).toBeVisible({ timeout: 10_000 });
+  Object.assign(be.st.relays[0], { qr: null, connected: true, number: "62812•••111", sentToday: 3, dailyCap: 40 });
+  await expect(box.getByText(/Sending from 62812•••111 · 3\/40 today/)).toBeVisible({ timeout: 10_000 });
   expect(await auditContrast(page)).toEqual([]);
 });

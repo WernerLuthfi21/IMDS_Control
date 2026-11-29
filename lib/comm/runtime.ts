@@ -19,3 +19,11 @@ export function waMode(): "relay" | "cloud" | "off" {
   if (e.COMM_WA_MODE === "cloud" || (!e.COMM_WA_MODE && e.COMM_WA_ENABLED === "1")) return whatsappProvider() ? "cloud" : "off";
   return e.COMM_WA_RELAY_TOKEN?.trim() ? "relay" : "off";
 }
+
+/** Like waMode(), but a relay paired from the browser (comm_relays) also turns relay mode on, with no Vercel setting. */
+export async function waModeFor(db: import("@supabase/supabase-js").SupabaseClient): Promise<"relay" | "cloud" | "off"> {
+  const m = waMode();
+  if (m !== "off") return m;
+  const { hasRelay } = await import("./relay-store");
+  return (await hasRelay(db)) ? "relay" : "off";
+}
