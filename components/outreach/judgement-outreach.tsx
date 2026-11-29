@@ -13,6 +13,7 @@ import { useOutreachTemplates } from "./kit";
 import { TemplateStudio } from "./template-studio";
 import type { Mode, Section } from "./outreach-hub";
 
+const JUDGEMENT_LIVE = "Suppliers with open G-CATS records waiting for them (Working, not judged yet), one message per supplier with all their parts. E-mail = supplier PIC, WhatsApp = Directory number. Refreshed before every run.";
 type Cand = { id: string; source_record_key: string; delivery_part_no: string | null; supplier_code: string; error_type_label: string; hasContact: boolean; followup: string | null };
 type Contact = { supplier_code: string; supplier_name: string | null; contact_name: string | null; email: string };
 
@@ -49,11 +50,11 @@ export function JudgementOutreach({ section, mode, go, data, picked, setPicked, 
 
   if (section === "who") return <JudgementWho cands={cands} error={data.error} nameOf={nameOf} phoneOf={phoneOf} hasEmail={(code) => contacts.some((c) => c.supplier_code === code)}
     picked={picked} setPicked={setPicked} setPhone={(code, v) => setPhones({ ...phones, [code]: v })} go={go}/>;
-  if (section === "email" && mode === "auto") return <AutomationPanel/>;
+  if (section === "email" && mode === "auto") return <JudgementEmailAuto templates={tpl.list}/>;
   if (section === "email") return <ManualSend key={picked.join()} scope="judgement" channel="email" templates={tpl.list} preset={emailList} presetLabel={label(emailList.length, chosen.length, "a supplier PIC e-mail")}
     onDraft={async (r, t) => { await fetch("/api/followups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId: r.values?.itemId || null, supplierCode: r.values?.supplierCode || "", recipientEmail: r.address, ccEmails: [], subject: t.subject, messageBody: t.body }) }).catch(() => {}); }}/>;
   if (section === "whatsapp" && mode === "manual") return <ManualSend key={picked.join()} scope="judgement" channel="whatsapp" templates={tpl.list} preset={waList} presetLabel={label(waList.length, chosen.length, "a WhatsApp number")}/>;
-  if (section === "whatsapp") return <AutoSend key={picked.join()} scope="judgement" channel="whatsapp" templates={tpl.list} audience={{ kind: "list", list: waList, editable: true, label: label(waList.length, chosen.length, "a WhatsApp number") }}/>;
+  if (section === "whatsapp") return <AutoSend scope="judgement" channel="whatsapp" templates={tpl.list} audience={{ kind: "live", source: "judgement", label: JUDGEMENT_LIVE }}/>;
   return <TemplateStudio items={tpl.list.filter((t) => t.scope === "judgement")} canEdit={tpl.canEdit} newId={(c) => "judgement-" + c + "-" + Math.random().toString(36).slice(2, 9)}
     save={(list) => tpl.save([...tpl.list.filter((t) => t.scope !== "judgement"), ...list.map((t) => ({ ...t, scope: "judgement" as const }))])}
     fields={() => PLACEHOLDERS.judgement} defaults={(id) => DEFAULT_TEMPLATES.find((d) => d.id === id)}/>;
@@ -88,4 +89,17 @@ function JudgementWho({ cands, error, nameOf, phoneOf, hasEmail, picked, setPick
         <td>{c.followup === "SENT" ? <span className="status status-green">sent</span> : c.followup ? <span className="status status-blue">{c.followup.toLowerCase()}</span> : <span className="ob-hint">—</span>}</td></tr>)}
         {!shown.length && <tr><td colSpan={7}>No open records waiting for the supplier.</td></tr>}</tbody></table></div>
   </section>;
+}
+
+/** Judgement e-mail → Automate: the automation builder (schedule or blast, live list), or the classic per-record
+ *  hand-off that marks each record as followed up. */
+function JudgementEmailAuto({ templates }: { templates: import("@/lib/outreach/templates").OutreachTemplate[] }) {
+  const [how, setHow] = useState<"auto" | "record">("auto");
+  return <div className="ob-auto">
+    <div className="ob-seg ob-seg-wrap" role="radiogroup" aria-label="E-mail automate">
+      <button type="button" role="radio" aria-checked={how === "auto"} className={how === "auto" ? "on" : ""} onClick={() => setHow("auto")}>Automation — schedule or blast</button>
+      <button type="button" role="radio" aria-checked={how === "record"} className={how === "record" ? "on" : ""} onClick={() => setHow("record")}>Per record (marks each record as followed up)</button>
+    </div>
+    {how === "auto" ? <AutoSend scope="judgement" channel="email" templates={templates} audience={{ kind: "live", source: "judgement", label: JUDGEMENT_LIVE }}/> : <AutomationPanel/>}
+  </div>;
 }

@@ -36,7 +36,7 @@ foreach ($f in 'index.mjs', 'package.json', 'package-lock.json') {
   Write-Host "Downloading $f..."
   Invoke-WebRequest "$Url/api/comm/relay?file=$f" -Headers $h -OutFile (Join-Path $Dir $f) -UseBasicParsing
 }
-@("IMDS_URL=$Url", "RELAY_TOKEN=$Token", 'DAILY_CAP=40', 'MIN_DELAY_SECONDS=25', 'MAX_DELAY_SECONDS=75', 'WORK_HOURS=08-17', 'TIMEZONE=Asia/Jakarta', 'POLL_SECONDS=60') | Set-Content -Encoding ASCII (Join-Path $Dir '.env')
+@("IMDS_URL=$Url", "RELAY_TOKEN=$Token", 'DAILY_CAP=40', 'MIN_DELAY_SECONDS=25', 'MAX_DELAY_SECONDS=75', 'TIMEZONE=Asia/Jakarta', 'POLL_SECONDS=60') | Set-Content -Encoding ASCII (Join-Path $Dir '.env')
 Write-Host 'Installing the bot (one minute)...'
 Push-Location $Dir; & (Join-Path $NodeDir 'npm.cmd') ci --omit=dev --no-audit --no-fund; Pop-Location
 $start = Join-Path $Dir 'start-relay.cmd'
@@ -62,7 +62,7 @@ if ! command -v node >/dev/null || [ "$(node -v | sed 's/v\\([0-9]*\\).*/\\1/')"
   echo "Node.js 20+ is needed: install it from https://nodejs.org and run this file again."; exit 1
 fi
 for f in index.mjs package.json package-lock.json; do curl -fsSL -H "Authorization: Bearer $TOKEN" "$URL/api/comm/relay?file=$f" -o "$f"; done
-printf 'IMDS_URL=%s\\nRELAY_TOKEN=%s\\nDAILY_CAP=40\\nMIN_DELAY_SECONDS=25\\nMAX_DELAY_SECONDS=75\\nWORK_HOURS=08-17\\nTIMEZONE=Asia/Jakarta\\nPOLL_SECONDS=60\\n' "$URL" "$TOKEN" > .env
+printf 'IMDS_URL=%s\\nRELAY_TOKEN=%s\\nDAILY_CAP=40\\nMIN_DELAY_SECONDS=25\\nMAX_DELAY_SECONDS=75\\nTIMEZONE=Asia/Jakarta\\nPOLL_SECONDS=60\\n' "$URL" "$TOKEN" > .env
 npm ci --omit=dev --no-audit --no-fund
 pkill -f "$DIR/index.mjs" 2>/dev/null || true
 (crontab -l 2>/dev/null | grep -v imds-wa-relay; echo "@reboot cd $DIR && node $DIR/index.mjs >> $DIR/relay.log 2>&1 # imds-wa-relay") | crontab - 2>/dev/null || true

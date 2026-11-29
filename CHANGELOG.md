@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 · Automation builder: when, who, from whom, safety; send tonight; relay v2
+
+- Automate is one 6-step builder (Tracker WhatsApp, Judgement e-mail and WhatsApp, Custom): sender (e-mail "Send from" mailbox), recipients ready from the database (live list refreshed before every run, or ticked fixed list), message & files, **When** (now / once / every day / week / 2 weeks / month by week or day number, exact HH:MM WIB, next runs shown), **Safety** (daily limit with recommendation, skip recently messaged, sending hours or any time, "send right away" for tonight), review sentence. Saved automations: Edit, Copy, Pause, Resume, Stop, next run.
+- Live audiences `imds` and `judgement` (`lib/comm/judgement-sync.ts`): one contact per supplier, refreshed by the worker; suppliers with nothing open leave the list.
+- Recurring schedules: biweekly (anchor week) and monthly (n-th / last weekday, or day number).
+- WA Relay v2: sending rules (daily limit, pause, hours) set in the web app; outside the hours only urgent sends and tests go; the bot updates itself; "Download the update" for v1 PCs keeps the WhatsApp link. Migration `20261130020000_comm_relay_settings.sql`.
+
 ## 2026-11-30 · Follow-up: one menu in every Tracker, full Tracker features, database recipients, Blast fix
 
 - Fix: Blast now / Send test answered HTTP 500. The quick-send promise was returned without `await` (errors escaped as an empty 500) and the approval hash used key order, which Postgres `jsonb` changes, so every quick send looked "changed since approval". Approval hashes are now canonical (sorted keys); uploads always answer JSON.

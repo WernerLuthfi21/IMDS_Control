@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { inSendingHours, RELAY_DEFAULTS, sanitizeRelaySettings } from "@/lib/comm/relay-settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SupabaseStore } from "@/lib/comm/supabase-store";
 import { applyStatus, emptyReport, prepareBatch, recordOutcome } from "@/lib/comm/outbox";
@@ -24,6 +25,14 @@ export const maxDuration = 60;
  * GET ?file=index.mjs|package.json|package-lock.json → the bot itself, for the one-click installer.
  */
 const FILES = new Set(["index.mjs", "package.json", "package-lock.json"]);
+let versionCache: { index: string; pkg: string } | null = null;
+async function botVersion() {
+  if (versionCache) return versionCache;
+  const { createHash } = await import("node:crypto"), base = join(process.cwd(), "tools", "wa-relay");
+  const sha = async (f: string) => createHash("sha256").update(await readFile(join(base, f))).digest("hex").slice(0, 16);
+  versionCache = { index: await sha("index.mjs"), pkg: await sha("package.json") };
+  return versionCache;
+}
 export async function GET(request: NextRequest) {
   const db = createAdminClient();
   if (!db) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
@@ -45,11 +54,14 @@ export async function POST(request: NextRequest) {
   try {
     switch (b.action) {
       case "claim": {
-        const limit = Math.max(1, Math.min(5, Number(b.limit) || 1));
-        const ready = await prepareBatch(store, RELAY_CAPS, { ...opts, batch: limit, fileBytes: (f) => store.fileBytes(f) }, rep);
+        // Outside the sender's hours (or over its daily limit) only "send right away" campaigns and tests go now.
+        const settings = relay.id ? sanitizeRelaySettings((await db.from("comm_relays").select("settings").eq("id", relay.id).maybeSingle()).data?.settings) : null;
+        const urgentOnly = Boolean(b.capReached) || (settings ? !inSendingHours(settings, new Date()) : false);
+        const limit = urgentOnly ? 10 : Math.max(1, Math.min(5, Number(b.limit) || 1));
+        const ready = await prepareBatch(store, RELAY_CAPS, { ...opts, urgentOnly, batch: limit, fileBytes: (f) => store.fileBytes(f) }, rep);
         return NextResponse.json({ items: ready.map((p) => ({ jobId: p.job.id, token: p.token, attempt: p.job.attempts, to: p.to, campaign: p.campaign.name,
           text: relayText(p.request.rendered.body, p.request.rendered.footer, true),
-          files: p.files.map((f) => ({ name: f.name, mime: f.mime, base64: f.bytes ? Buffer.from(f.bytes).toString("base64") : null })) })), report: rep }, { headers: { "Cache-Control": "no-store" } });
+          files: p.files.map((f) => ({ name: f.name, mime: f.mime, base64: f.bytes ? Buffer.from(f.bytes).toString("base64") : null })) })), report: rep, urgentOnly }, { headers: { "Cache-Control": "no-store" } });
       }
       case "result": {
         const { data: j } = await db.from("comm_jobs").select("id,attempts").eq("id", String(b.jobId)).maybeSingle();
@@ -83,7 +95,15 @@ export async function POST(request: NextRequest) {
           number_masked: String(b.number || "").replace(/\d(?=\d{3})/g, "•") || null, sent_today: Number(b.sentToday) || 0, daily_cap: Number(b.dailyCap) || 0, version: String(b.version || "") }).eq("id", relay.id);
         await db.from("audit_events").insert({ actor_id: null, action: "COMM_RELAY_HEARTBEAT", entity_type: "comm", entity_id: null,
           metadata: { connected: Boolean(b.connected), number: String(b.number || "").replace(/\d(?=\d{3})/g, "•"), sentToday: Number(b.sentToday) || 0, dailyCap: Number(b.dailyCap) || 0, version: String(b.version || "") } });
-        return NextResponse.json({ ok: true });
+        let settings = RELAY_DEFAULTS;
+        if (relay.id) {
+          const { data: row } = await db.from("comm_relays").select("settings,replaces").eq("id", relay.id).maybeSingle();
+          settings = sanitizeRelaySettings(row?.settings);
+          // An update installed: the relay it replaces is removed now that the new one reports in.
+          if (row?.replaces && b.connected) { await db.from("comm_relays").update({ revoked_at: new Date().toISOString(), connected: false }).eq("id", row.replaces).is("revoked_at", null); await db.from("comm_relays").update({ replaces: null }).eq("id", relay.id); }
+        }
+        // The bot updates itself when the server has a newer index.mjs (same package.json = no reinstall needed).
+        return NextResponse.json({ ok: true, settings, latest: await botVersion() });
       }
       default: return NextResponse.json({ error: "Unknown action." }, { status: 400 });
     }

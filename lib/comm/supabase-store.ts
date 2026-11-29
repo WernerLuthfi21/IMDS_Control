@@ -38,6 +38,10 @@ export class SupabaseStore implements Store {
     const { data, error } = await this.db.from("comm_contacts").select("*").in("id", ids); if (error) throw new Error(error.message);
     return (data || []).map((r: Row) => ({ id: String(r.id), name: String(r.name), email: S(r.email), phone: S(r.phone), attributes: (r.attributes as Record<string, string>) || {}, tz: S(r.tz) }));
   }
+  async contactsBySource(source: string): Promise<Contact[]> {
+    const { data, error } = await this.db.from("comm_contacts").select("*").eq("source", source).limit(3000); if (error) throw new Error(error.message);
+    return (data || []).map((r: Row) => ({ id: String(r.id), name: String(r.name), email: S(r.email), phone: S(r.phone), attributes: (r.attributes as Record<string, string>) || {}, tz: S(r.tz) }));
+  }
   async consents(ids: string[]): Promise<Consent[]> {
     if (!ids.length) return [];
     const { data, error } = await this.db.from("comm_consents").select("*").in("contact_id", ids); if (error) throw new Error(error.message);

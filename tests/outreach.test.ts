@@ -101,3 +101,82 @@ describe("approval survives a database round trip (regression: HTTP 500 on Blast
     expect(changedSinceApproval(back, revBack)).toEqual([]);
   });
 });
+
+describe("automation schedules, live lists, safety (SYNTHETIC)", () => {
+  it("fires on the right days: daily, biweekly, monthly by week / last week / day number", async () => {
+    const { onDay } = await import("@/lib/comm/schedule");
+    const r = (o: object) => ({ freq: "weekly" as const, hour: 9, minute: 0, ...o });
+    expect(onDay(r({ freq: "daily" }), "2026-12-06", 0)).toBe(true);
+    expect(onDay(r({ freq: "daily", byDay: [1, 2, 3, 4, 5] }), "2026-12-06", 0)).toBe(false);
+    // anchor week of Mon 30 Nov 2026: Tue 1 Dec yes, Tue 8 Dec no, Tue 15 Dec yes
+    const bi = r({ freq: "biweekly", byDay: [2], anchor: "2026-11-30" });
+    expect([onDay(bi, "2026-12-01", 2), onDay(bi, "2026-12-08", 2), onDay(bi, "2026-12-15", 2)]).toEqual([true, false, true]);
+    const first = r({ freq: "monthly", byDay: [1], monthWeek: 1 }), last = r({ freq: "monthly", byDay: [1], monthWeek: 5 });
+    expect([onDay(first, "2026-12-07", 1), onDay(first, "2026-12-14", 1), onDay(last, "2026-12-28", 1), onDay(last, "2026-12-21", 1)]).toEqual([true, false, true, false]);
+    const d31 = r({ freq: "monthly", monthDay: 31 });
+    expect([onDay(d31, "2027-02-28", 0), onDay(d31, "2027-02-27", 6), onDay(d31, "2026-12-31", 4)]).toEqual([true, false, true]);
+  });
+  it("slots of a biweekly rule are 14 days apart at the exact local time", async () => {
+    const { slotsBetween } = await import("@/lib/comm/schedule");
+    const s = slotsBetween({ kind: "recurring", rrule: { freq: "biweekly", byDay: [2], hour: 9, minute: 30, anchor: "2026-11-30" } }, new Date("2026-11-30T00:00:00Z"), new Date("2026-12-31T00:00:00Z"), { tz: "Asia/Jakarta", quiet: null, skipDates: [], dailyCap: 9, perContactPerDay: 9, cooldownHours: 0, maxBatch: 9, costCapUsd: 0, unitCostUsd: 0 });
+    expect(s).toEqual(["2026-12-01T02:30:00.000Z", "2026-12-15T02:30:00.000Z", "2026-12-29T02:30:00.000Z"]);
+  });
+  it("safety becomes limits; send right away and tests ignore the hours; a live list has no fixed ids", () => {
+    const q = buildQuick({ scope: "judgement", channel: "whatsapp", mode: "schedule", name: "Weekly", body: "Halo {supplier}", recipients: [], source: "judgement",
+      schedule: { kind: "recurring", rrule: { freq: "weekly", byDay: [1], hour: 9, minute: 0 } }, safety: { dailyCap: 25, cooldownDays: 3, hours: { from: "08:00", to: "17:00" } } }, "u", NOW);
+    expect(q.campaign.audience).toEqual({ contactIds: [], source: "judgement" });
+    expect(q.campaign.limits).toMatchObject({ dailyCap: 25, cooldownHours: 72, quiet: { from: "17:00", to: "08:00" } });
+    const now = buildQuick({ scope: "custom", channel: "whatsapp", mode: "now", name: "", body: "x", recipients: [{ name: "a", address: "081234567890" }], urgent: true, safety: { hours: { from: "08:00", to: "17:00" } } }, "u", NOW);
+    expect(now.campaign.values).toEqual({ __urgent: "1" }); expect(now.campaign.limits.quiet).toBeNull();
+    expect(() => buildQuick({ scope: "custom", channel: "whatsapp", mode: "schedule", name: "", body: "x", recipients: [{ name: "a", address: "081234567890" }], schedule: { kind: "recurring", rrule: { freq: "weekly", byDay: [], hour: 9, minute: 0 } } }, "u", NOW)).toThrow("at least one day");
+    expect(() => buildQuick({ scope: "custom", channel: "whatsapp", mode: "now", name: "", body: "x", recipients: [{ name: "a", address: "081234567890" }], safety: { dailyCap: 5000 } }, "u", NOW)).toThrow("daily limit");
+  });
+  it("outside the sender's hours only urgent campaigns are handed over; the rest wait", async () => {
+    const { MemoryStore } = await import("@/lib/comm/store");
+    const { planRun, prepareBatch, emptyReport } = await import("@/lib/comm/outbox");
+    const { RELAY_CAPS } = await import("@/lib/comm/relay");
+    const s = new MemoryStore();
+    const mk = (id: string, urgent: boolean) => {
+      const q = buildQuick({ scope: "custom", channel: "whatsapp", mode: "now", name: id, body: "Halo {name}", recipients: [{ name: id, address: urgent ? "081200000001" : "081200000002" }], urgent }, "u", NOW);
+      const rev = { ...q.revision, id: "r-" + id, templateId: "t" } as TemplateRevision, c = { ...q.campaign, id, templateId: "t", revisionId: rev.id };
+      c.approval = approve(c, rev, "u", NOW.toISOString(), { providerCheck: false });
+      s.revisions.set(rev.id, rev); s.campaigns.set(id, c); q.contacts.forEach((p) => s.people.set(p.id, p));
+      return c;
+    };
+    mk("later", false); mk("urgent", true);
+    for (const id of ["later", "urgent"]) await planRun(s, id, NOW.toISOString(), NOW);
+    const rep = emptyReport();
+    const out = await prepareBatch(s, RELAY_CAPS, { channel: "whatsapp", urgentOnly: true, now: () => NOW, leaseMs: 60_000, batch: 10, maxAttempts: 3, backoffMs: () => 1 }, rep);
+    expect(out.map((p) => p.campaign.id)).toEqual(["urgent"]);
+    expect([...s.jobs.values()].find((j) => j.campaignId === "later")).toMatchObject({ status: "queued", reason: expect.stringContaining("Outside the sending hours") });
+  });
+  it("a live audience reads whoever is on the list at run time", async () => {
+    const { MemoryStore } = await import("@/lib/comm/store");
+    const { planRun } = await import("@/lib/comm/outbox");
+    const s = new MemoryStore();
+    const q = buildQuick({ scope: "tracker", channel: "whatsapp", mode: "now", name: "", body: "Halo {supplier}", recipients: [], source: "imds" }, "u", NOW);
+    const rev = { ...q.revision, id: "r", templateId: "t" } as TemplateRevision, c = { ...q.campaign, id: "c", templateId: "t", revisionId: "r" };
+    c.approval = approve(c, rev, "u", NOW.toISOString(), { providerCheck: false });
+    s.revisions.set("r", rev); s.campaigns.set("c", c);
+    for (const [id, phone] of [["imds:A", "6281200000011"], ["imds:B", "6281200000012"]]) { s.people.set(id, { id, name: id, phone, attributes: { supplier: id } }); s.sources.set(id, "imds"); }
+    s.people.set("x", { id: "x", name: "x", phone: "6281200000013", attributes: { supplier: "x" } }); s.sources.set("x", "imds-closed");
+    expect((await planRun(s, "c", NOW.toISOString(), NOW)).queued).toBe(2);
+  });
+  it("judgement list: one contact per supplier with all its open records; Directory phone; PIC e-mail", async () => {
+    const { judgementContacts } = await import("@/lib/comm/judgement-sync");
+    const c = judgementContacts([{ id: "1", supplier_code: "S100", delivery_part_no: "P-1", error_type_label: "Mass" }, { id: "2", supplier_code: "S100", delivery_part_no: "P-2", error_type_label: "Substance" }, { id: "3", supplier_code: "S200", delivery_part_no: "P-3", error_type_label: "Mass" }],
+      [{ supplier_code: "S100", supplier_name: "PT Seals", contact_name: "Rina", email: "rina@x.example.invalid" }], { entries: { s100: { name: "PT Seals", code: "S100", f: { pic1_name: "Rina", pic1_phone: "0812 0000 0101" } } } });
+    expect(c).toHaveLength(2);
+    expect(c[0]).toMatchObject({ id: "judgement:S100", email: "rina@x.example.invalid", phone: "6281200000101", attributes: { supplier: "PT Seals", count: "2", partNo: "P-1, P-2", errorType: "Mass, Substance" } });
+    expect(c[1]).toMatchObject({ email: null, attributes: { supplier: "S200" } });
+  });
+  it("relay settings: sanitised, hours check in WIB, risk wording", async () => {
+    const { sanitizeRelaySettings, inSendingHours, riskOf } = await import("@/lib/comm/relay-settings");
+    const s = sanitizeRelaySettings({ dailyCap: 5000, minGapSec: 1, maxGapSec: 2, hours: { from: "08:00", to: "17:00" } });
+    expect(s).toEqual({ dailyCap: 1000, minGapSec: 5, maxGapSec: 5, hours: { from: "08:00", to: "17:00" } });
+    expect(inSendingHours(s, new Date("2026-11-30T18:00:00Z"))).toBe(false); // 01:00 WIB
+    expect(inSendingHours({ ...s, hours: null }, new Date("2026-11-30T18:00:00Z"))).toBe(true);
+    expect(riskOf(s).level).toBe("high");
+    expect(riskOf(sanitizeRelaySettings({})).level).toBe("ok");
+  });
+});

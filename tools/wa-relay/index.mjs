@@ -8,6 +8,9 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+const VERSION = "2.0.0";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -32,7 +35,9 @@ const log = (...a) => console.log(new Date().toLocaleString("en-GB", { timeZone:
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const localHour = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: cfg.tz, hour: "2-digit", hourCycle: "h23" }).format(new Date()));
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: cfg.tz }).format(new Date());
-const inHours = () => { const h = localHour(); return h >= cfg.hours[0] && h < cfg.hours[1]; };
+// v2: the web app decides the sending hours (Sender settings); outside them it only hands over "send right away"
+// messages and tests. The .env values are a fallback until the first heartbeat answers.
+void localHour;
 const mask = (n) => "+" + String(n).slice(0, 5) + "•••";
 
 // ---- daily counter survives restarts ----
@@ -68,6 +73,7 @@ async function connect() {
     if (connection === "open") { connected = true; myNumber = (sock.user?.id || "").split(":")[0].split("@")[0]; log("Connected as " + mask(myNumber)); void beat(); }
     if (connection === "close") {
       connected = false;
+      if (updating) return; // the updated bot takes over this WhatsApp session
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === B.DisconnectReason.loggedOut) { log("Logged out from the phone. Delete the auth folder and start again to scan a new QR."); void beat(); process.exit(2); }
       log("Connection closed (" + (code || "unknown") + "), reconnecting in 10 s…"); setTimeout(() => void connect(), 10_000);
@@ -103,10 +109,39 @@ function fakeSocket() {
   };
 }
 
+const sha = (f) => { try { return createHash("sha256").update(fs.readFileSync(path.join(dir, f))).digest("hex").slice(0, 16); } catch { return ""; } };
+let updating = false;
 async function beat() {
-  try { await api("heartbeat", { connected, number: myNumber, sentToday: state.sent, dailyCap: cfg.dailyCap, version: "1.0.0" + (DRY ? "-dry" : "") }); }
-  catch (e) { log("heartbeat:", e.message); }
+  try {
+    const j = await api("heartbeat", { connected, number: myNumber, sentToday: state.sent, dailyCap: cfg.dailyCap, version: VERSION + (DRY ? "-dry" : "") });
+    const s = j.settings;
+    if (s && typeof s === "object") {
+      const next = { dailyCap: Number(s.dailyCap) || cfg.dailyCap, minDelay: Number(s.minGapSec) || cfg.minDelay, maxDelay: Number(s.maxGapSec) || cfg.maxDelay };
+      if (next.dailyCap !== cfg.dailyCap || next.minDelay !== cfg.minDelay || next.maxDelay !== cfg.maxDelay) log(`Settings from the web app: ${next.dailyCap}/day, ${next.minDelay}–${next.maxDelay} s apart, hours ${s.hours ? s.hours.from + "–" + s.hours.to : "any time"}.`);
+      Object.assign(cfg, next);
+    }
+    if (j.latest && !updating) await selfUpdate(j.latest);
+  } catch (e) { log("heartbeat:", e.message); }
 }
+/** A newer bot on the server: download it and restart in this same window (only when no new packages are needed). */
+async function selfUpdate(latest) {
+  if (!latest.index || latest.index === sha("index.mjs")) return;
+  if (latest.pkg && latest.pkg !== sha("package.json")) { log("A bot update needs new packages: download the installer again from Follow-up & Campaigns → WhatsApp → Automate."); return; }
+  updating = true;
+  try {
+    const r = await fetch(cfg.url + "/api/comm/relay?file=index.mjs", { headers: { Authorization: "Bearer " + cfg.token } });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const code = await r.text();
+    if (!code.includes("IMDS WA Relay")) throw new Error("unexpected file");
+    fs.writeFileSync(path.join(dir, "index.mjs.new"), code); fs.renameSync(path.join(dir, "index.mjs.new"), path.join(dir, "index.mjs"));
+    log("Updated the relay bot. Restarting…");
+    try { sock?.end?.(undefined); } catch { /* closing */ }
+    const child = spawn(process.execPath, [path.join(dir, "index.mjs"), ...process.argv.slice(2)], { cwd: dir, stdio: "inherit", env: process.env });
+    child.on("exit", (c) => process.exit(c ?? 0));
+    stopLoop = true;
+  } catch (e) { updating = false; log("update:", e.message); }
+}
+let stopLoop = false;
 
 // ---- one message ----
 async function sendOne(item) {
@@ -135,21 +170,23 @@ async function sendOne(item) {
 async function loop() {
   let lastBeat = 0;
   for (;;) {
+    if (stopLoop) return;
     if (Date.now() - lastBeat > 5 * 60_000) { lastBeat = Date.now(); void beat(); }
     if (state.day !== today()) state = { day: today(), sent: 0 };
     let worked = false;
-    if (connected && (inHours() || DRY) && state.sent < cfg.dailyCap) {
+    if (connected) {
       try {
-        const { items = [], stopped } = await api("claim", { limit: 1 });
+        // Over the daily limit only tests may go; outside the sending hours the server hands over only urgent messages.
+        const { items = [], stopped } = await api("claim", { limit: 1, capReached: state.sent >= cfg.dailyCap });
         if (stopped) log("Emergency stop is on in the web app.");
         for (const it of items) { await sendOne(it); worked = true; await sleep(DRY ? 50 : (cfg.minDelay + Math.random() * (cfg.maxDelay - cfg.minDelay)) * 1000); }
       } catch (e) { log("claim:", e.message); }
     }
     if (ONCE && !worked) process.exit(0);
-    if (!worked) await sleep(cfg.poll * 1000);
+    if (!worked) await sleep(Math.min(cfg.poll, 30) * 1000);
   }
 }
 
-log(`IMDS WA Relay → ${cfg.url} · cap ${cfg.dailyCap}/day · ${cfg.hours[0]}:00–${cfg.hours[1]}:00 ${cfg.tz}`);
+log(`IMDS WA Relay ${VERSION} → ${cfg.url} · sending rules come from the web app (fallback ${cfg.dailyCap}/day)`);
 await connect();
 await loop();

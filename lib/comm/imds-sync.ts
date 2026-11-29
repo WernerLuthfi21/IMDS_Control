@@ -51,5 +51,10 @@ export async function syncImdsContacts(db: SupabaseClient) {
     const { error } = await db.from("comm_contacts").upsert(contacts.slice(i, i + 200), { onConflict: "id" });
     if (error) throw new Error(error.message);
   }
-  return { suppliers: contacts.length, withNumber: contacts.filter((c) => c.phone).length, noNumber };
+  // Suppliers with nothing open any more leave the live audience (never messaged with an old part list).
+  const keep = new Set(contacts.map((c) => c.id));
+  const { data: old } = await db.from("comm_contacts").select("id").eq("source", "imds").limit(5000);
+  const gone = (old || []).map((r) => String(r.id)).filter((id) => !keep.has(id));
+  for (let i = 0; i < gone.length; i += 200) await db.from("comm_contacts").update({ source: "imds-closed" }).in("id", gone.slice(i, i + 200));
+  return { suppliers: contacts.length, withNumber: contacts.filter((c) => c.phone).length, withEmail: contacts.filter((c) => c.email).length, noNumber, contacts };
 }

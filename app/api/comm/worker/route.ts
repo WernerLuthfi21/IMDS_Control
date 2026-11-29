@@ -5,6 +5,7 @@ import { dueSlots } from "@/lib/comm/schedule";
 import { planRun, workOnce } from "@/lib/comm/outbox";
 import { emailProvider, waModeFor, whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
 import { syncImdsContacts } from "@/lib/comm/imds-sync";
+import { syncJudgementContacts } from "@/lib/comm/judgement-sync";
 import type { Campaign } from "@/lib/comm/types";
 
 export const runtime = "nodejs";
@@ -28,11 +29,13 @@ export async function GET(request: NextRequest) {
   const mail = emailProvider();
   if (!workerEnabled() && mode !== "relay" && !mail) return NextResponse.json({ off: true, note: "No WhatsApp relay paired, no e-mail flow and COMM_WORKER_ENABLED is not 1; nothing ran." });
   const store = new SupabaseStore(db), now = new Date(), planned: unknown[] = [];
-  const { data: active, error } = await db.from("comm_campaigns").select("id,purpose").eq("status", "active").limit(200);
+  const { data: active, error } = await db.from("comm_campaigns").select("id,purpose,audience").eq("status", "active").limit(200);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // IMDS campaigns send each supplier its current outstanding parts: refresh the IMDS contacts first.
-  let imds: unknown = null;
-  if ((active || []).some((c) => String(c.purpose).startsWith("imds"))) { try { imds = await syncImdsContacts(db); } catch (e) { imds = { error: e instanceof Error ? e.message : String(e) }; } }
+  let imds: unknown = null, judgement: unknown = null;
+  const src = (c: { purpose: unknown; audience: unknown }) => (c.audience as { source?: string } | null)?.source || (String(c.purpose).startsWith("imds") ? "imds" : "");
+  if ((active || []).some((c) => src(c) === "imds")) { try { const r = await syncImdsContacts(db); imds = { suppliers: r.suppliers, withNumber: r.withNumber }; } catch (e) { imds = { error: e instanceof Error ? e.message : String(e) }; } }
+  if ((active || []).some((c) => src(c) === "judgement")) { try { judgement = { suppliers: (await syncJudgementContacts(db)).length }; } catch (e) { judgement = { error: e instanceof Error ? e.message : String(e) }; } }
   for (const row of active || []) {
     const c = (await store.campaign(String(row.id))) as Campaign;
     const { data: last } = await db.from("comm_runs").select("slot").eq("campaign_id", c.id).order("slot", { ascending: false }).limit(1);
@@ -49,5 +52,5 @@ export async function GET(request: NextRequest) {
     : { note: mode === "relay" ? "Relay mode: the WA Relay bot sends the queued jobs." : "No WhatsApp sender configured: jobs stay queued.", expiredToUnknown: await store.expireHandedOff(now.toISOString()) };
   // E-mail campaigns go to the Power Automate flow (HTTP 202 = handed off, not delivered).
   const email = mail ? await workOnce(store, mail, { channel: "email", now: () => new Date(), leaseMs: 120_000, batch: 40, maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), fileBytes: (f) => store.fileBytes(f), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" }) : null;
-  return NextResponse.json({ imds, planned, report, email }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ imds, judgement, planned, report, email }, { headers: { "Cache-Control": "no-store" } });
 }

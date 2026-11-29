@@ -22,6 +22,9 @@ export function filesFor(c: Campaign, contactId: string): { files: FileRef[]; er
   return { files: [...c.sharedFiles, ...(personal ? [personal] : [])] };
 }
 
+/** "Send right away" (Blast now with that option) and tests ignore the sender's working hours. */
+export const isUrgent = (c: Pick<Campaign, "name" | "values">) => c.values?.__urgent === "1" || c.name.startsWith("Test · ");
+
 /** Builds the jobs of one slot. Runs eligibility now; the worker runs it again right before dispatch. */
 export async function planRun(store: Store, campaignId: string, slot: string, now: Date, campaignValues: Record<string, string> = {}): Promise<PlanResult> {
   const c = await store.campaign(campaignId);
@@ -32,7 +35,8 @@ export async function planRun(store: Store, campaignId: string, slot: string, no
   if (changed.length) throw new Error("Changed since approval: " + changed.join(", ") + ". Approve again before sending.");
   const run = await store.createRun(c.id, slot, now.toISOString());
   if (!run) return { runId: null, queued: 0, skipped: [], problems: [], duplicateRun: true };
-  const people = await store.contacts(c.audience.contactIds), consents = await store.consents(c.audience.contactIds), sups = await store.suppressions();
+  const people = c.audience.source ? await store.contactsBySource(c.audience.source) : await store.contacts(c.audience.contactIds);
+  const ids = people.map((p) => p.id), consents = await store.consents(ids), sups = await store.suppressions();
   const jobs: Job[] = [], skipped: PlanResult["skipped"] = [], problems: Problem[] = [];
   const dayAgo = new Date(now.getTime() - 86400_000).toISOString();
   let campaignToday = await store.campaignCountSince(c.id, dayAgo);
@@ -53,7 +57,8 @@ export async function planRun(store: Store, campaignId: string, slot: string, no
   return { runId: run.id, queued, skipped, problems, duplicateRun: false };
 }
 
-export type WorkerOptions = { channel?: "email" | "whatsapp"; now: () => Date; leaseMs: number; batch: number; maxAttempts: number; backoffMs: (n: number) => number; campaignValues?: (c: Campaign) => Record<string, string>; fileBytes?: (f: FileRef) => Promise<Uint8Array | null>; emergencyStop?: () => Promise<boolean> };
+export type WorkerOptions = { channel?: "email" | "whatsapp";
+  /** Outside the sender's hours: only "send right away" campaigns (and tests) go; the rest wait. */ urgentOnly?: boolean; now: () => Date; leaseMs: number; batch: number; maxAttempts: number; backoffMs: (n: number) => number; campaignValues?: (c: Campaign) => Record<string, string>; fileBytes?: (f: FileRef) => Promise<Uint8Array | null>; emergencyStop?: () => Promise<boolean> };
 export type WorkerReport = { claimed: number; accepted: number; skipped: number; failed: number; unknown: number; retried: number; fenced: number; deferred: number };
 
 const TERMINAL = new Set(["accepted", "sent", "delivered", "read", "failed", "skipped", "unknown", "cancelled"]);
@@ -81,6 +86,7 @@ export async function prepareBatch(store: Store, caps: ReturnType<Provider["capa
     }
     const [p] = await store.contacts([j.contactId]);
     if (!p) { await finish({ status: "skipped", reason: "Contact no longer exists." }, "re-check before dispatch"); rep.skipped++; continue; }
+    if (o.urgentOnly && !isUrgent(c)) { await finish({ status: "queued", leaseUntil: new Date(o.now().getTime() + 10 * 60_000).toISOString(), claimToken: undefined, reason: "Outside the sending hours of the WhatsApp sender." }, "deferred: outside sending hours"); rep.deferred++; continue; }
     if (inQuietHours(o.now(), c.limits)) { await finish({ status: "queued", leaseUntil: new Date(o.now().getTime() + 15 * 60_000).toISOString(), claimToken: undefined, reason: "Quiet hours." }, "deferred: quiet hours"); rep.deferred++; continue; }
     const check = eligible({ contact: p, channel: c.channel, purpose: c.purpose, consents: await store.consents([p.id]), suppressions: await store.suppressions(), limits: { ...c.limits, cooldownHours: 0, dailyCap: Infinity, perContactPerDay: Infinity, costCapUsd: Infinity }, usage: { contactSentAt: [], campaignToday: 0, spentUsd: 0 }, at: o.now() });
     if (!check.ok) { await finish({ status: "skipped", reason: check.reason }, "re-check before dispatch: " + check.code); rep.skipped++; continue; }

@@ -36,7 +36,9 @@ export type Suppression = { contactId?: string; address?: string; channel?: Chan
 
 export type Schedule =
   | { kind: "once"; at: string }
-  | { kind: "recurring"; rrule: { freq: "daily" | "weekly"; byDay?: number[]; hour: number; minute: number }; until?: string }
+  /** daily · weekly (byDay) · biweekly (byDay, every other week counted from `anchor`) · monthly (byDay in week
+   *  `monthWeek` 1–4 or 5 = last, or `monthDay` 1–31, last day when the month is shorter). */
+  | { kind: "recurring"; rrule: { freq: "daily" | "weekly" | "biweekly" | "monthly"; byDay?: number[]; hour: number; minute: number; anchor?: string; monthWeek?: number; monthDay?: number }; until?: string }
   | { kind: "relative"; to: string; offsetHours: number }; // e.g. H-1 before the training start
 
 export type Limits = { tz: string; quiet: { from: string; to: string } | null; skipDates: string[]; dailyCap: number; perContactPerDay: number; cooldownHours: number; maxBatch: number; costCapUsd: number; unitCostUsd: number };
@@ -44,7 +46,9 @@ export type Limits = { tz: string; quiet: { from: string; to: string } | null; s
 export type CampaignStatus = "draft" | "approved" | "active" | "paused" | "stopped" | "completed";
 export type Campaign = {
   id: string; name: string; purpose: Purpose; channel: Channel; language: string; sender: string; templateId: string; revisionId: string;
-  audience: { contactIds: string[] }; sharedFiles: FileRef[]; personalFiles: Record<string, FileRef>; schedule: Schedule; limits: Limits;
+  /** `source` = a live list read from the database before every run (imds: suppliers with open parts; judgement:
+   *  suppliers with open G-CATS records); otherwise the fixed `contactIds`. */
+  audience: { contactIds: string[]; source?: "imds" | "judgement" }; sharedFiles: FileRef[]; personalFiles: Record<string, FileRef>; schedule: Schedule; limits: Limits;
   /** Campaign-level values (venue, training_start, …): available to every recipient; `relative` schedules anchor on one. */
   values?: Record<string, string>;
   status: CampaignStatus; approval?: Approval; createdBy: string;
