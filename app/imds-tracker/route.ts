@@ -22,7 +22,9 @@ export async function GET(request: Request) {
 
   try {
     const sourceHtml = await readFile(join(process.cwd(), "private", "imds-tracker.html"), "utf8");
-    const syncScript = await readFile(join(process.cwd(), "private", "shared-master-sync.js"), "utf8");
+    // whatsapp-core.js (pure WhatsApp helpers, unit-tested) goes first so the shared-master script can use WA_CORE.
+    const syncScript = (await readFile(join(process.cwd(), "private", "whatsapp-core.js"), "utf8")) + "\n" +
+      await readFile(join(process.cwd(), "private", "shared-master-sync.js"), "utf8");
     // The Tracker's own code lives inside one IIFE; the shared-master script needs its helpers (todayStart, classify,
     // commitDataset, SRC, …), so it must be injected INSIDE that scope, right after its last statement.
     const anchor = "  tryAutoReconnect();\n})();";

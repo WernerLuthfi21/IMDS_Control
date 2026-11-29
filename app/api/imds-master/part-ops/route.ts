@@ -41,6 +41,8 @@ async function writeLog(supabase: Db, userId: string, log: PartLog, base: number
  *   resolve     back to the Tracker with the correct supplier and/or model, status restored
  *   stop-run    IMDS STATUS = STOP RUN, last identity kept in the log
  *   restore     undo a Stop run
+ *   set-status  Not Submitted Yet / Working / Accepted / Rejected set by hand (kept as a manual override, logged)
+ *   follow-workbook  stop overriding the status: the next workbook import sets it again
  */
 export async function POST(request: NextRequest) {
   const auth = await getAuthContext();
@@ -78,7 +80,7 @@ export async function POST(request: NextRequest) {
   }
   const by = auth.email || auth.userId;
   let plan = planPartOps(action, rows, { checks: {}, events: [] }, opts, by, new Date());
-  if (action !== "set-target") {
+  if (action !== "set-target" && action !== "follow-workbook") {
     // Log first: if it cannot be saved (migration missing, conflict), nothing in the master changes.
     let saved = false;
     for (let attempt = 0; attempt < 3 && !saved; attempt++) {
@@ -94,6 +96,13 @@ export async function POST(request: NextRequest) {
       }
     }
     if (!saved) return NextResponse.json({ error: "Someone else changed the Check list at the same moment. Try again.", conflict: true }, { status: 409 });
+  }
+  if (action === "follow-workbook") {
+    // Only parts whose status is currently a manual override change.
+    plan.updates = plan.updates.filter((u) => {
+      const r = rows.find((x) => x.id === u.id);
+      return Array.isArray(r?.manual_overrides) && (r!.manual_overrides as unknown[]).map(String).includes("imds_status");
+    });
   }
   if (!plan.updates.length) return NextResponse.json({ updated: 0, log: plan.log, note: "Nothing to change." });
 

@@ -679,7 +679,22 @@ main{padding:27px 29px 32px}
 .pr-date .src{display:block;margin-top:3px;font-size:var(--text-xs);color:var(--muted)}.pr-date .src-part{color:var(--violet)}.pr-date .src-none{color:var(--warn-ink)}
 .pr-act{white-space:nowrap;text-align:right}
 .pr-act .act{min-height:30px;padding:0 10px;margin-left:4px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit;font-size:var(--text-sm);font-weight:600;cursor:pointer}
-.pr-act .act:hover{border-color:var(--violet);background:var(--lilac)}.pr-act .act.stop:hover{border-color:var(--bad);background:var(--bad-soft);color:var(--bad)}
+.pr-act .act:hover{border-color:var(--violet);background:var(--lilac)}
+.st-pick{display:inline-flex;align-items:center;gap:4px;padding:2px 4px 2px 2px;border:1px solid transparent;border-radius:99px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+.st-pick:hover,.st-pick[aria-expanded="true"]{border-color:var(--line-strong);background:var(--lilac)}
+.st-caret{font-size:11px;color:var(--muted)}
+.st-manual{display:block;margin-top:2px;font-size:11px;font-weight:600;color:var(--violet)}
+.rmenu{position:fixed;z-index:120;min-width:230px;max-width:min(320px,calc(100vw - 16px));background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-3);box-shadow:var(--sh-2);padding:6px}
+.rmenu-h{padding:6px 10px 4px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rmenu-item{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;min-height:36px;padding:6px 10px;border:0;border-radius:var(--r-2);background:transparent;color:var(--ink);font:inherit;font-size:var(--text-sm);text-align:left;cursor:pointer}
+.rmenu-item:hover,.rmenu-item:focus-visible{background:var(--lilac);outline:none}
+.rmenu-item:focus-visible{box-shadow:inset 0 0 0 2px var(--violet)}
+.rmenu-item.current{font-weight:700}
+.rmenu-item.danger{color:var(--bad)}.rmenu-item.danger:hover,.rmenu-item.danger:focus-visible{background:var(--bad-soft)}
+.rmenu-l small{display:block;font-size:11px;color:var(--muted);font-weight:500}
+.rmenu-g{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:99px;font-size:12px}
+.rmenu-now{font-size:11px;font-weight:700;color:var(--violet)}
+.rmenu-sep{height:1px;margin:4px 6px;background:var(--line)}.pr-act .act.stop:hover{border-color:var(--bad);background:var(--bad-soft);color:var(--bad)}
 .part-row{cursor:grab}.part-row.picked{background:var(--lilac)}.part-row.dragging{opacity:.45}
 .modal-box.wide{width:min(980px,calc(100vw - 32px));max-width:none}
 .clar-wrap{max-height:min(56vh,560px);overflow:auto;border:1px solid var(--line);border-radius:10px}
@@ -2262,12 +2277,12 @@ function renderDrawerRows(){
       <td class="pr-model">${modelChip(r.model)}</td>
       <td class="pr-date"><input type="date" class="promise-input tgt-input" data-action-change="part-target" data-rid="${r.id}" value="${escAttr(dateToISO(r.targetDate))}" aria-label="Target date for ${escAttr(r.partNo||"part")}" title="Change this part only. A new model deadline or supplier due date sets every part again.">
         <small class="src src-${src.k}">${esc(src.t)}${r.pastDue?' · <b class="t-bad">past due</b>':""}</small></td>
-      <td class="pr-status">${badge(r.status)}</td>
-      <td class="pr-act"><button type="button" class="act" data-action="part-check" data-rid="${r.id}" title="Not theirs or wrong model: check it by hand">Check</button><button type="button" class="act stop" data-action="part-stop" data-rid="${r.id}" title="Dead / no longer running">Stop run</button><button type="button" class="act move" data-action="part-move" data-rid="${r.id}" title="Belongs to another supplier or model">Move…</button><button type="button" class="act" data-action="part-renumber" data-rid="${r.id}" title="The part number changed (new suffix, ECI): write the new one">New P/N…</button></td></tr>`}).join("")||`<tr><td colspan="6">${emptyHTML("🔎",UI.drillQ?"No part matches":"No parts in this status",UI.drillQ?"Clear the search to see every part.":"")}</td></tr>`;
+      <td class="pr-status"><button type="button" class="st-pick" data-action="part-status" data-rid="${r.id}" aria-haspopup="menu" aria-label="Status of ${escAttr(r.partNo||"part")}: ${escAttr((STATUS[r.status]||{}).label||"")}. Change status" title="Change the status by hand">${badge(r.status)}<span class="st-caret" aria-hidden="true">▾</span></button>${statusIsManual(r)?'<small class="st-manual" title="Set by hand in the Tracker. The workbook import does not overwrite it until you choose Follow the workbook again.">Set by hand</small>':""}</td>
+      <td class="pr-act"><button type="button" class="act act-more" data-action="part-menu" data-rid="${r.id}" aria-haspopup="menu" aria-label="More actions for ${escAttr(r.partNo||"part")}">Actions <span aria-hidden="true">▾</span></button></td></tr>`}).join("")||`<tr><td colspan="6">${emptyHTML("🔎",UI.drillQ?"No part matches":"No parts in this status",UI.drillQ?"Clear the search to see every part.":"")}</td></tr>`;
   const all=$("#sel-all");if(all){all.checked=rows.length>0&&rows.every(r=>sel.has(r.id));all.indeterminate=!all.checked&&rows.some(r=>sel.has(r.id))}
   const bar=$("#sel-bar");
   if(bar){const n=sel.size;bar.hidden=!n;
-    bar.innerHTML=n?`<b>${fmt(n)} selected</b><span class="muted">Drag them, or:</span><button type="button" class="btn btn-secondary btn-sm" data-action="sel-check">Check</button><button type="button" class="btn btn-secondary btn-sm" data-action="sel-stop">Stop run</button><button type="button" class="btn btn-secondary btn-sm" data-action="sel-move">Move…</button><button type="button" class="btn btn-ghost btn-sm" data-action="sel-clear">Clear</button>`:""}
+    bar.innerHTML=n?`<b>${fmt(n)} selected</b><span class="muted">Drag them, or:</span><button type="button" class="btn btn-secondary btn-sm" data-action="sel-status" aria-haspopup="menu">Set status ▾</button><button type="button" class="btn btn-secondary btn-sm" data-action="sel-check">Check</button><button type="button" class="btn btn-secondary btn-sm" data-action="sel-stop">Stop run</button><button type="button" class="btn btn-secondary btn-sm" data-action="sel-move">Move…</button><button type="button" class="btn btn-ghost btn-sm" data-action="sel-clear">Clear</button>`:""}
 }
 function selectedRows(){return(UI.drawerRows||[]).filter(r=>UI.drillSel.has(r.id))}
 const allSuppliers=()=>[...new Set(D.records.concat(D.checks||[]).map(r=>r.company))].sort((a,b)=>a.localeCompare(b,"en",{sensitivity:"base"}));
@@ -2298,6 +2313,76 @@ async function moveParts(rows){
   UI.drillSel.clear();resplitLocal();
   try{await partOps(body);toast(`${one?one.partNo:rows.length+" parts"} moved${body.company?" to "+body.company:""}${v.model?" · "+M.label(v.model):""}`,"ok")}
   catch(e){toast("Not moved: "+e.message,"err")}
+  reloadSoon();
+}
+/* ---- Row menus: one tidy place for a part's status and actions ----
+   Status by hand: Not Submitted Yet → Working → Accepted, or Rejected. Saved to the shared master as a manual override
+   (the next workbook import keeps it) and written to the part log, so the change and who made it can be traced. */
+const MANUAL_STATUS=[["NOT SUBMITTED YET","missing"],["WORKING","process"],["ACCEPTED","complete"],["REJECTED","rejected"]];
+function statusIsManual(r){return (Array.isArray(r.sourceRows)&&r.sourceRows.length?r.sourceRows:[r]).some(x=>x.statusManual)}
+let rowMenu=null;
+function closeRowMenu(focusBack=true){if(!rowMenu)return;const{el,opener}=rowMenu;rowMenu=null;el.remove();document.removeEventListener("pointerdown",rowMenuOutside,true);if(opener){opener.setAttribute("aria-expanded","false");if(focusBack&&document.contains(opener))opener.focus()}}
+function rowMenuOutside(e){if(rowMenu&&!rowMenu.el.contains(e.target)&&e.target!==rowMenu.opener&&!rowMenu.opener.contains(e.target))closeRowMenu(false)}
+/** items: {label, sub?, glyph?, cls?, current?, danger?, sep?, disabled?, run} */
+function openRowMenu(opener,title,items){
+  const same=rowMenu&&rowMenu.opener===opener;closeRowMenu(false);if(same)return;
+  const el=document.createElement("div");el.className="rmenu";el.setAttribute("role","menu");el.setAttribute("aria-label",title);
+  el.innerHTML=`<div class="rmenu-h" aria-hidden="true">${esc(title)}</div>`+items.map((it,i)=>it.sep?`<div class="rmenu-sep" role="separator"></div>`:`<button type="button" role="menuitem" class="rmenu-item${it.danger?" danger":""}${it.current?" current":""}" data-i="${i}" ${it.disabled?'aria-disabled="true"':""}>${it.glyph?`<span class="rmenu-g ${it.cls||""}" aria-hidden="true">${it.glyph}</span>`:'<span class="rmenu-g" aria-hidden="true"></span>'}<span class="rmenu-l">${esc(it.label)}${it.sub?`<small>${esc(it.sub)}</small>`:""}</span>${it.current?'<span class="rmenu-now">Now</span>':""}</button>`).join("");
+  document.body.appendChild(el);
+  opener.setAttribute("aria-expanded","true");rowMenu={el,opener};placeRowMenu();
+  const btns=[...el.querySelectorAll(".rmenu-item:not([aria-disabled])")];
+  (btns.find(x=>x.classList.contains("current"))||btns[0])?.focus();
+  el.addEventListener("click",e=>{const x=e.target.closest(".rmenu-item");if(!x||x.hasAttribute("aria-disabled"))return;const it=items[+x.dataset.i];closeRowMenu(true);it.run()});
+  el.addEventListener("keydown",e=>{const k=e.key,ix=btns.indexOf(document.activeElement);
+    if(k==="Escape"){e.preventDefault();e.stopPropagation();closeRowMenu(true)}
+    else if(k==="ArrowDown"||k==="ArrowUp"){e.preventDefault();btns[(ix+(k==="ArrowDown"?1:-1)+btns.length)%btns.length].focus()}
+    else if(k==="Home"||k==="End"){e.preventDefault();btns[k==="Home"?0:btns.length-1].focus()}
+    else if(k==="Tab"){e.preventDefault();closeRowMenu(true)}});
+  setTimeout(()=>document.addEventListener("pointerdown",rowMenuOutside,true),0);
+}
+/* Stays next to its button while the page or the drawer scrolls; closes once the button is out of view. */
+function placeRowMenu(){
+  if(!rowMenu)return;const{el,opener}=rowMenu,b=opener.getBoundingClientRect(),w=el.offsetWidth,h=el.offsetHeight;
+  if(!document.contains(opener)||b.bottom<0||b.top>window.innerHeight){closeRowMenu(false);return}
+  let left=Math.min(Math.max(8,b.right-w),window.innerWidth-w-8),top=b.bottom+6;
+  if(top+h>window.innerHeight-8)top=Math.max(8,b.top-h-6);
+  el.style.left=left+"px";el.style.top=top+"px";
+}
+window.addEventListener("resize",placeRowMenu);
+document.addEventListener("scroll",e=>{if(rowMenu&&!rowMenu.el.contains(e.target))placeRowMenu()},true);
+function statusItems(rows){
+  const cur=rows.length===1?rows[0].status:null,manual=rows.some(statusIsManual);
+  const items=MANUAL_STATUS.map(([raw,k])=>({label:k==="complete"?"Accepted (Submitted)":STATUS[k].label,glyph:STATUS[k].glyph,cls:"badge-"+STATUS[k].cls,current:cur===k,run:()=>setPartStatus(rows,raw)}));
+  if(manual)items.push({sep:true},{label:"Follow the workbook again",sub:"The next import sets the status",glyph:"↺",run:()=>followWorkbook(rows)});
+  return items;
+}
+function partMenuItems(r){return[
+  {label:"Change part number…",sub:"New suffix, ECI",glyph:"✎",run:()=>renumberPart(r)},
+  {label:"Move to another supplier or model…",glyph:"⇄",run:()=>moveParts([r])},
+  {sep:true},
+  {label:"Move to Check",sub:"Not theirs or wrong model",glyph:"?",cls:"badge-info",run:()=>moveToCheck([r])},
+  {label:"Stop run…",sub:"No longer running",glyph:"■",danger:true,run:()=>stopRun([r])}
+]}
+async function setPartStatus(rows,raw){
+  rows=rows.filter(r=>!SPECIAL(r.status));
+  const want=classify(raw),todo=rows.filter(r=>clean(r.statusRaw).toUpperCase()!==raw);
+  if(!todo.length){toast(`Already ${STATUS[want].label}.`,"info");return}
+  const ids=masterIds(todo);if(!ids.length){toast("These parts are not in the shared master yet, so their status cannot be saved.","err");return}
+  if(todo.length>20&&!(await confirmDialog({title:`Set ${fmt(todo.length)} parts to ${STATUS[want].label}?`,message:"Each part keeps this status until someone changes it here or chooses Follow the workbook again. Every change is written to the part log.",confirmLabel:`Set ${STATUS[want].label}`})))return;
+  const prev=todo.map(r=>[r,r.statusRaw,r.status,statusIsManual(r)]);
+  setLocalStatus(todo,raw);todo.forEach(r=>{markPastDue(r);(r.sourceRows||[r]).forEach(x=>{x.statusManual=true});r.statusManual=true});
+  renderAll();if(UI.drill)renderDrawer({keep:true});
+  try{const j=await partOps({action:"set-status",ids,status:raw});
+    toast(`${todo.length===1?todo[0].partNo:fmt(todo.length)+" parts"} → ${STATUS[want].label}`+(j.powerAutomate&&j.powerAutomate.configured===false?" (Excel sync is not set up)":""),"ok")}
+  catch(e){prev.forEach(([r,sr,st,m])=>{setLocalStatus([r],sr);r.status=st;(r.sourceRows||[r]).forEach(x=>{x.statusManual=m});markPastDue(r)});renderAll();if(UI.drill)renderDrawer({keep:true});
+    toast("Status not changed: "+e.message,"err")}
+  reloadSoon();
+}
+async function followWorkbook(rows){
+  const ids=masterIds(rows.filter(statusIsManual));if(!ids.length)return;
+  try{await partOps({action:"follow-workbook",ids});rows.forEach(r=>{r.statusManual=false;(r.sourceRows||[]).forEach(x=>{x.statusManual=false})});
+    if(UI.drill)renderDrawer({keep:true});toast("The status follows the workbook again from the next import.","ok")}
+  catch(e){toast("Not changed: "+e.message,"err")}
   reloadSoon();
 }
 /* The part number changed (new suffix, ECI…): same row and Excel KEY, status and dates kept, old number in the log. */
@@ -3633,6 +3718,9 @@ const ACTIONS={
   "part-check":(el)=>{const r=D.records[+el.dataset.rid];if(r)moveToCheck([r])},
   "part-stop":(el)=>{const r=D.records[+el.dataset.rid];if(r)stopRun([r])},
   "part-renumber":(el)=>{const r=D.records[+el.dataset.rid];if(r)renumberPart(r)},
+  "part-status":(el)=>{const r=D.records[+el.dataset.rid];if(r)openRowMenu(el,"Status of "+(r.partNo||"part"),statusItems([r]))},
+  "part-menu":(el)=>{const r=D.records[+el.dataset.rid];if(r)openRowMenu(el,r.partNo||"Part",partMenuItems(r))},
+  "sel-status":(el)=>{const rows=(UI.drawerRows||[]).filter(r=>UI.drillSel.has(r.id));if(rows.length)openRowMenu(el,`Status of ${fmt(rows.length)} selected`,statusItems(rows))},
   "parts-add":()=>{if(UI.drill)addPartsFlow(UI.drill)},
   "ap-back":()=>{UI.apBack=true;resolveForm(false)},
   "part-move":(el)=>{const r=D.records[+el.dataset.rid];if(r)moveParts([r])},

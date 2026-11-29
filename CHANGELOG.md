@@ -14,6 +14,17 @@
   - UNKNOWN for ambiguous results, re-checks right before dispatch.
 - WhatsApp Business Platform Cloud API adapter (official) and signed webhook (`/api/comm/webhooks/whatsapp`). Contract-tested with stubs only; no credentials, no live sends.
 - Migration `20261129010000_communication_foundation.sql` (additive).
+## 2026-11-29 · Miko 3D
+
+- Judgement: Miko is now the rigged 3D model (`public/miko/miko.glb`, 4 clips) in the Auto-judge card and Miko's judgement table. Mood picks the clip (Idle, LookAround, TailWag), the head follows the pointer, a tap waves. The SVG Miko stays as the loading, no-WebGL and error fallback; reduced motion draws one resting frame; animation pauses off screen.
+- three.js, @react-three/fiber and @react-three/drei load only on the client, in a separate chunk. CSP `connect-src` allows `blob:` so the textures embedded in the model can be read.
+## 2026-11-29
+
+### Part status by hand and WhatsApp blast (Tracker)
+- Supplier drawer: the status badge opens a menu (Not Submitted Yet, Working, Accepted, Rejected). Saved through `part-ops` action `set-status` as a manual override, logged in the part log; rows show "Set by hand". "Follow the workbook again" (`follow-workbook`) hands the status back to the next import. Bulk "Set status" for selected parts.
+- Row buttons Check / Stop run / Move / New P/N are now one "Actions" menu (keyboard: arrows, Home/End, Escape returns focus).
+- Follow-up › WhatsApp blast: per-supplier messages from the Directory phone numbers (IMDS PIC 1–3 and "To" contacts; staff / supervisor fallback), templates, per-message edit, one-by-one run (O = open, S = sent, K = skip) in WhatsApp Web, the WhatsApp app or wa.me. Community message mode with totals only by default. Free: a person presses Send in WhatsApp; no paid API and no unofficial client.
+- Shared log `/api/imds-master/followups/whatsapp` writes `WA_OPENED` / `WA_SENT` / `WA_SKIPPED` to `imds_tracker_followup_logs` with a masked number; the e-mail "recently sent" guard ignores these rows. No migration.
 
 ## 2026-11-26
 
