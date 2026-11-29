@@ -1,7 +1,14 @@
 import { createHash } from "node:crypto";
 import type { Approval, Campaign, FileRef, TemplateRevision } from "./types";
 
-const h = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
+/** Canonical JSON: keys sorted at every level, so a value read back from Postgres jsonb (which reorders keys) hashes
+ *  exactly like the object that was approved. */
+export function canonical(v: unknown): string {
+  if (Array.isArray(v)) return "[" + v.map((x) => (x === undefined ? "null" : canonical(x))).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v as Record<string, unknown>).filter((k) => (v as Record<string, unknown>)[k] !== undefined).sort().map((k) => JSON.stringify(k) + ":" + canonical((v as Record<string, unknown>)[k])).join(",") + "}";
+  return JSON.stringify(v ?? null);
+}
+const h = (v: unknown) => createHash("sha256").update(canonical(v)).digest("hex");
 const fileId = (f: FileRef) => `${f.id}@${f.version}:${f.sha256}`;
 
 /** The parts an approval binds, each hashed on its own so the UI can say exactly what changed. */

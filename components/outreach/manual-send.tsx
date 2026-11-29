@@ -6,9 +6,11 @@ import { ExternalLink, FileDown, MessageCircle } from "lucide-react";
 import { buildEml } from "@/lib/followup/eml";
 import { parseRecipients, type QuickRecipient } from "@/lib/comm/quick";
 import { fill, type Channel, type OutreachTemplate, type Scope } from "@/lib/outreach/templates";
+import { RecipientPicker } from "./recipient-picker";
 import { DropZone, firstTemplate, MessageEditor, NoteLine, Step, Steps, toBase64, type Msg, type Note } from "./kit";
 
 const save = (text: string, name: string) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "message/rfc822" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
+const uniq = (l: QuickRecipient[]) => { const s = new Set<string>(); return l.filter((r) => { const k = r.address + "|" + (r.values?.itemId || ""); if (s.has(k)) return false; s.add(k); return true; }); };
 const key = (r: QuickRecipient) => r.address + "|" + (r.values?.itemId || "");
 const slug = (s: string) => s.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").slice(0, 40) || "draft";
 
@@ -16,9 +18,9 @@ export function ManualSend({ scope, channel, templates, preset = [], presetLabel
   /** Called after a draft is prepared (Judgement records it as a supplier follow-up). */ onDraft?: (r: QuickRecipient, text: { subject: string; body: string }) => Promise<void> }) {
   const [msg, setMsg] = useState<Msg>(() => firstTemplate(templates, scope, channel));
   const [typed, setTyped] = useState(""), [files, setFiles] = useState<File[]>([]), [note, setNote] = useState<Note>(null);
-  const [done, setDone] = useState<Record<string, boolean>>({});
+  const [done, setDone] = useState<Record<string, boolean>>({}), [picked, setPicked] = useState<QuickRecipient[]>([]);
   const parsed = useMemo(() => parseRecipients(channel, typed), [channel, typed]);
-  const list = [...preset, ...parsed.ok];
+  const list = uniq([...preset, ...picked, ...parsed.ok]);
   const text = (r: QuickRecipient) => ({ subject: fill(msg.subject, { name: r.name, ...(r.values || {}) }), body: fill(msg.body, { name: r.name, ...(r.values || {}) }) });
 
   async function draft(r: QuickRecipient) {
@@ -35,6 +37,7 @@ export function ManualSend({ scope, channel, templates, preset = [], presetLabel
   return <Steps tone={channel}>
     <Step n={1} title="Recipients" done={list.length > 0} aside={<span className="ob-count">{list.length}</span>}>
       {presetLabel && <p className="ob-hint">{presetLabel}</p>}
+      <RecipientPicker channel={channel} value={picked} onChange={setPicked}/>
       <label className="ob-field">{channel === "email" ? "E-mail addresses" : "WhatsApp numbers"} · one per line, optionally “Name, address”
         <textarea className="textarea-field" rows={3} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={channel === "email" ? "Rina Wati, rina@supplier.co.id" : "Rina, 0812 3456 7890"}/></label>
       {parsed.bad.length > 0 && <p className="ob-note ob-note-err">Not understood: {parsed.bad.slice(0, 4).join(", ")}</p>}

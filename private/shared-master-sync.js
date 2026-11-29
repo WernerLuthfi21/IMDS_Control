@@ -507,7 +507,7 @@
 
     initFollowupCenter(follow);
     initFollowupSettings(follow, follow.querySelector("#shared-followup-panel"));
-    if (location.hash === "#followup" && new URLSearchParams(location.search).get("section") === "templates") { var templateTab = follow.querySelector('[data-fmode="templates"]'); if (templateTab) templateTab.click(); }
+    if (location.hash === "#followup" && new URLSearchParams(location.search).get("section") === "templates") { var templateTab = follow.querySelector('[data-fsec="templates"]'); if (templateTab) templateTab.click(); }
     initWorkspaceSettingsTabs(settings, panel, legacy);
   }
 
@@ -667,7 +667,8 @@
   function injectFollowCss() {
     if (document.getElementById("fu-css")) return;
     var st = document.createElement("style"); st.id = "fu-css";
-    st.textContent = ".mk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:6px 0 14px}.mk button{text-align:left;border:1px solid var(--line-strong,#d5d0e0);background:var(--surface,#fff);color:inherit;border-radius:12px;padding:10px 14px;cursor:pointer;font:inherit}.mk button b{display:block;font-size:14px}.mk button span{font-size:12px;color:var(--muted,#6b7280)}.mk button[aria-pressed=true]{border-color:#6d28d9;box-shadow:0 0 0 2px rgba(109,40,217,.25);background:rgba(109,40,217,.08)}" +
+    st.textContent = ".fu-how{margin-left:8px}.fu-how small{font-weight:500;opacity:.8;margin-left:4px}.fu-how .fu-how-m.on{background:var(--info-soft);color:var(--info);box-shadow:inset 0 0 0 1px var(--info)}.fu-how .fu-how-a.on{background:var(--ok-soft);color:var(--ok-ink);box-shadow:inset 0 0 0 1px var(--ok-ink)}.view-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}.wa-relay{margin-top:8px}.wa-auto-btns{display:inline-flex;gap:8px;flex-wrap:wrap}.wa-blast{background:var(--ok-ink)!important;border-color:var(--ok-ink)!important;color:#fff!important}" +
+      ".mk{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:6px 0 14px}.mk button{text-align:left;border:1px solid var(--line-strong,#d5d0e0);background:var(--surface,#fff);color:inherit;border-radius:12px;padding:10px 14px;cursor:pointer;font:inherit}.mk button b{display:block;font-size:14px}.mk button span{font-size:12px;color:var(--muted,#6b7280)}.mk button[aria-pressed=true]{border-color:#6d28d9;box-shadow:0 0 0 2px rgba(109,40,217,.25);background:rgba(109,40,217,.08)}" +
       ".mh{display:flex;align-items:center;gap:8px;margin:16px 0 6px;font-size:13px;font-weight:700}.mh i{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#6d28d9;color:#fff;font:700 11px var(--f-ui,sans-serif);font-style:normal}" +
       ".fu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:8px 0}.fu-grid .field span{display:block;font-size:12px;font-weight:600;margin-bottom:4px}.fu-grid select,.fu-grid input[type=text],.fu-grid textarea{width:100%}" +
       ".fu-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.fu-chip{border:1px solid var(--line-strong,#d5d0e0);background:var(--surface,#fff);border-radius:999px;padding:3px 11px;font:600 12px var(--f-ui,sans-serif);cursor:pointer;color:inherit}.fu-chip[aria-pressed=true]{background:#6d28d9;border-color:#6d28d9;color:#fff}.fu-chip.lock{background:transparent;border-style:dashed;cursor:default;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
@@ -787,6 +788,7 @@
     box.innerHTML =
       '<div class="wa-top"><div><h2 class="au-h2">WhatsApp blast</h2><p class="muted small" style="margin:4px 0 0">Free: each message opens in WhatsApp with the text filled in, and you press <b>Send</b> there. No paid API, no robot on your number. Messages go one by one, so a supplier only ever sees its own parts.</p></div>' +
       '<div class="seg" role="group" aria-label="WhatsApp message type"><button type="button" class="seg-btn on" data-wkind="supplier" aria-pressed="true">Per supplier</button><button type="button" class="seg-btn" data-wkind="community" aria-pressed="false">Community message</button></div></div>' +
+      '<div class="wa-relay" id="wa-relay" hidden role="status"></div>' +
       '<div id="wa-sup">' +
       '<div class="wa-split"><div class="wa-set">' +
       '<div class="mh"><i>1</i>Which parts</div>' +
@@ -801,15 +803,19 @@
       '<label class="field"><span>Sender name in the message</span><select id="wa-sender"></select></label>' +
       '<label class="field"><span>Text</span><textarea id="wa-body" rows="9" spellcheck="true" aria-describedby="wa-ph"></textarea></label><p class="muted small wa-ph" id="wa-ph">Placeholders: {name} {supplier} {count} {partlist} {deadline} {models} {sender} {greeting}</p>' +
       '<div class="fu-bar" style="margin:6px 0"><button type="button" class="btn btn-ghost btn-sm" id="wa-save-tpl">Save as my template</button><button type="button" class="btn btn-ghost btn-sm" id="wa-reset-tpl">Reset text</button><label class="inline-check small"><input type="checkbox" id="wa-list" checked> List part numbers</label></div>' +
-      '<div class="mh"><i>4</i>Open in</div>' +
+      '<div id="wa-open-in"><div class="mh"><i>4</i>Open in</div>' +
       '<div class="fu-chips" role="group" aria-label="Open in" id="wa-where"><button type="button" class="fu-chip" data-where="web" aria-pressed="true">WhatsApp Web</button><button type="button" class="fu-chip" data-where="app" aria-pressed="false">WhatsApp app</button><button type="button" class="fu-chip" data-where="link" aria-pressed="false">wa.me link (phone)</button></div>' +
-      '<p class="muted small" id="wa-where-hint" style="margin:4px 0 0"></p>' +
+      '<p class="muted small" id="wa-where-hint" style="margin:4px 0 0"></p></div>' +
+      '<div id="wa-auto-set" hidden><div class="mh"><i>4</i>Files and test</div>' +
+      '<label class="field"><span>Files sent with every message (PDF, PNG, JPG, XLSX · max 3)</span><input type="file" id="wa-files" multiple accept=".pdf,.png,.jpg,.jpeg,.xlsx"></label>' +
+      '<label class="field"><span>Your WhatsApp number (for “Send test to me”)</span><input type="tel" id="wa-mynum" placeholder="0812…" autocomplete="tel"></label></div>' +
       '</div><div class="wa-list">' +
       '<div class="fu-bar fu-tools" style="margin-top:0"><label class="inline-check"><input type="checkbox" id="wa-all"> Select all ready</label><input type="search" id="wa-q" placeholder="Filter suppliers…" aria-label="Filter suppliers" autocomplete="off"><span class="muted small" id="wa-count" role="status"></span></div>' +
       '<div class="table-wrap wa-tbl"><table class="tbl compact"><thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Supplier</th><th scope="col">Parts</th><th scope="col">WhatsApp to</th><th scope="col">Last WhatsApp</th></tr></thead><tbody id="wa-rows"></tbody></table></div>' +
       '<div class="wa-prev" id="wa-prev" aria-live="polite"></div>' +
       '</div></div>' +
-      '<div class="fu-dock wa-dock"><label class="inline-check wa-consent"><input type="checkbox" id="wa-ok"> These are work contacts who expect IMDS messages, and the text holds nothing confidential.</label><div class="fu-dock-text"><b id="wa-sum-t"></b><span class="muted small" id="wa-sum"></span></div><button type="button" class="btn btn-primary" id="wa-start" disabled>Start</button></div>' +
+      '<div class="fu-dock wa-dock"><label class="inline-check wa-consent"><input type="checkbox" id="wa-ok"> These are work contacts who expect IMDS messages, and the text holds nothing confidential.</label><div class="fu-dock-text"><b id="wa-sum-t"></b><span class="muted small" id="wa-sum"></span></div><button type="button" class="btn btn-primary" id="wa-start" disabled>Start</button>' +
+      '<span class="wa-auto-btns" id="wa-auto-btns" hidden><button type="button" class="btn btn-secondary" id="wa-test">Send test to me</button><button type="button" class="btn btn-primary wa-blast" id="wa-blast" disabled>Blast now</button></span></div>' +
       '<div class="wa-run" id="wa-run" hidden role="region" aria-label="WhatsApp blast in progress"></div>' +
       '</div>' +
       '<div id="wa-com" hidden>' +
@@ -828,6 +834,48 @@
     var S = { kind: "supplier", scope: saved.scope || "open", models: [], who: saved.who || "first", fb: saved.fb !== false, gap: saved.gap != null ? String(saved.gap) : "3", tpl: saved.tpl || "id-followup", my: Array.isArray(saved.my) ? saved.my : [], body: null, edits: {}, where: saved.where || "web", list: saved.list !== false, sel: {}, open: "", q: "", last: {}, run: null, com: { scope: "open", names: false, link: saved.comLink || "", body: null } };
     var sender = saved.sender && SENDERS[saved.sender] ? saved.sender : (Object.keys(SENDERS)[0] || "");
     function persist() { lsSet(WA_KEY, JSON.stringify({ scope: S.scope, who: S.who, fb: S.fb, gap: S.gap, tpl: S.tpl, my: S.my, where: S.where, list: S.list, sender: sender, comLink: S.com.link })); }
+    /* Automate (Follow-up → WhatsApp → Automate): the same selection and messages, sent by the WA Relay bot on the
+       owner's PC through /api/comm (quick-send). Each supplier still gets only its own text. */
+    var MYNUM = "imds-outreach-my-wa", relay = null;
+    try { $("wa-mynum").value = lsGet(MYNUM) || ""; } catch (e) { /* storage blocked */ }
+    function setAuto(on) {
+      S.auto = !!on;
+      $("wa-open-in").hidden = S.auto; $("wa-auto-set").hidden = !S.auto; $("wa-auto-btns").hidden = !S.auto; $("wa-start").hidden = S.auto; $("wa-relay").hidden = !S.auto;
+      box.querySelector(".wa-consent").hidden = S.auto;
+      var p = box.querySelector(".wa-top p"); if (p) p.innerHTML = S.auto ? "Automatic: the <b>WA Relay</b> on your PC sends every selected supplier its own message (and the files), one by one within working hours and the daily limit. Anyone who replies STOP is never messaged again." : "Free: each message opens in WhatsApp with the text filled in, and you press <b>Send</b> there. No paid API, no robot on your number. Messages go one by one, so a supplier only ever sees its own parts.";
+      if (S.auto) loadRelay();
+      if (S.kind === "supplier") draw();
+    }
+    function loadRelay() {
+      api("/api/comm").then(function (j) {
+        var rs = (j.provider && j.provider.relays) || [], live = rs.filter(function (r) { return r.connected; })[0];
+        relay = live || null;
+        $("wa-relay").innerHTML = live ? '<span class="sc-r ok">✓ WhatsApp sender connected · ' + esc(live.number) + " · " + live.sentToday + "/" + (live.dailyCap || "?") + " today</span>"
+          : '<span class="sc-r no">✕ WhatsApp sender not connected</span> <a class="btn btn-ghost btn-sm" href="/follow-up#tracker/whatsapp/auto">Set it up (3 steps)</a>';
+        draw();
+      }).catch(function (e) { $("wa-relay").textContent = "Sender status unavailable: " + e.message; });
+    }
+    async function uploadAll() {
+      var files = Array.prototype.slice.call($("wa-files").files || []).slice(0, 3), out = [];
+      for (var i = 0; i < files.length; i++) { var fd = new FormData(); fd.set("file", files[i]); out.push(await api("/api/comm", { method: "POST", body: fd })); }
+      return out;
+    }
+    async function blast(test) {
+      var queue = [];
+      G.filter(function (g) { return g.to.length && sel(g); }).forEach(function (g) { g.to.forEach(function (r) { queue.push({ name: r.name || g.name, address: r.phone, values: { msg: messageFor(g, r), supplier: g.name } }); }); });
+      if (!queue.length) return;
+      var my = $("wa-mynum").value.trim(); lsSet(MYNUM, my);
+      if (test && !my) { toast("Type your own WhatsApp number for the test.", "err"); $("wa-mynum").focus(); return; }
+      if (!test && !window.confirm("Send " + queue.length + " WhatsApp message(s) now through the WA Relay? Each supplier gets only its own text.")) return;
+      var btn = $(test ? "wa-test" : "wa-blast"); btn.disabled = true; var label = btn.textContent; btn.textContent = test ? "Sending test…" : "Sending…";
+      try {
+        var files = await uploadAll();
+        var j = await api("/api/comm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "quick-send", scope: "tracker", channel: "whatsapp", mode: test ? "test" : "now", name: "Tracker WhatsApp blast", body: "{msg}", recipients: queue, files: files, testTo: my }) });
+        toast((test ? "Test: " : "") + (j.note || j.queued + " queued.") + (j.skipped && j.skipped.length ? " Skipped " + j.skipped.length + "." : ""), "ok");
+        if (!test) { queue.forEach(function (q) { S.sel[q.values.supplier] = false; }); loadRelay(); }
+      } catch (e) { toast(e.message, "err"); }
+      btn.textContent = label; btn.disabled = false; draw();
+    }
     function templates() { return WA_CORE.TEMPLATES.concat(S.my); }
     function tplBody() { var t = templates().filter(function (x) { return x.id === S.tpl; })[0] || WA_CORE.TEMPLATES[0]; return t.body; }
     function text() { return S.body != null ? S.body : tplBody(); }
@@ -901,6 +949,8 @@
       $("wa-sum").textContent = msgs ? "You open each chat and press Send. About " + Math.max(1, Math.round(msgs * 15 / 60)) + " min." : "";
       $("wa-start").disabled = !msgs || !$("wa-ok").checked || !!S.run;
       $("wa-start").textContent = msgs ? "Start · " + msgs : "Start";
+      $("wa-blast").disabled = !msgs || !relay; $("wa-blast").textContent = msgs ? "Blast now · " + msgs : "Blast now"; $("wa-test").disabled = !msgs || !relay;
+      if (S.auto) $("wa-sum").textContent = msgs ? (relay ? "Sent by the WA Relay, one by one (25–75 s apart, working hours only)." : "Connect the WhatsApp sender first.") : "";
       drawPreview();
     }
     function drawPreview() {
@@ -1009,6 +1059,8 @@
       if ((v = t.getAttribute("data-wa-copy"))) { var f2 = find(v); if (f2) copy(messageFor(f2.g, f2.r)).then(function () { toast("Message copied.", "ok"); }, function () { toast("Clipboard unavailable.", "err"); }); return; }
       if ((v = t.getAttribute("data-wr"))) { runAct(v); return; }
       if (t.id === "wa-start") { startRun(); return; }
+      if (t.id === "wa-test") { blast(true); return; }
+      if (t.id === "wa-blast") { blast(false); return; }
       if (t.id === "wa-save-tpl") { var name = window.prompt("Name for this template", "My WhatsApp template"); if (!name) return; var id = "my-" + Date.now().toString(36); S.my.push({ id: id, name: name.slice(0, 60), body: $("wa-body").value.slice(0, 3000) }); S.tpl = id; S.body = null; persist(); draw(); toast("Template saved in this browser.", "ok"); return; }
       if (t.id === "wa-reset-tpl") { S.body = null; draw(); return; }
       if (t.id === "wc-reset") { S.com.body = null; drawCom(); return; }
@@ -1055,14 +1107,17 @@
       if (map[k]) { e.preventDefault(); runAct(map[k]); }
     });
     api("/api/imds-master/followups/whatsapp").then(function (j) { S.last = j.last || {}; if (!box.hidden) draw(); }).catch(function () { /* the list still works; recent messages are not marked */ });
-    return { open: function () { if (S.kind === "supplier") draw(); else drawCom(); } };
+    return { open: function () { if (S.kind === "supplier") draw(); else drawCom(); }, setAuto: setAuto };
   }
 
   function initFollowupCenter(follow) {
     injectFollowCss();
     var head = follow.querySelector("header.view-head");
     var actions = head && head.querySelector(".view-actions");
-    if (actions) actions.innerHTML = '<div class="seg" role="group" aria-label="Follow-up view"><button type="button" class="seg-btn on" data-fmode="queues" aria-pressed="true">Needs follow-up</button><button type="button" class="seg-btn" data-fmode="email" aria-pressed="false">Compose email</button><button type="button" class="seg-btn" data-fmode="auto" aria-pressed="false">Automatic</button><button type="button" class="seg-btn" data-fmode="wa" aria-pressed="false">WhatsApp blast</button><button type="button" class="seg-btn" data-fmode="templates" aria-pressed="false">Templates &amp; rules</button></div>';
+    // Same menu as Follow-up & Campaigns (/follow-up): Who needs follow-up · Email · WhatsApp · Templates, and for
+    // Email / WhatsApp: Manual (you press Send) or Automate (the app sends).
+    if (actions) actions.innerHTML = '<div class="seg" role="group" aria-label="Follow-up view"><button type="button" class="seg-btn on" data-fsec="queues" aria-pressed="true">Who needs follow-up</button><button type="button" class="seg-btn" data-fsec="email" aria-pressed="false">Email</button><button type="button" class="seg-btn" data-fsec="wa" aria-pressed="false">WhatsApp</button><button type="button" class="seg-btn" data-fsec="templates" aria-pressed="false">Templates</button></div>' +
+      '<div class="seg fu-how" role="group" aria-label="How to send" hidden><button type="button" class="seg-btn fu-how-m on" data-fhow="manual" aria-pressed="true">Manual <small>you press Send</small></button><button type="button" class="seg-btn fu-how-a" data-fhow="auto" aria-pressed="false">Automate <small>the app sends</small></button></div>';
     var box = document.createElement("section");
     box.className = "panel"; box.id = "shared-followup-panel"; box.hidden = true;
     box.innerHTML = '<div id="fu-state" class="banner" role="status">Loading…</div>' +
@@ -1120,6 +1175,17 @@
     function persist() { lsSet(MAIL_KEY, JSON.stringify({ send: S.send, live: S.live, testTo: S.testTo, limit: S.limit, pause: S.pause, stop: S.stop, kind: S.kind, scope: S.scope, sender: $("fu-sender").value, roles: roles(), att: { pdf: $("fu-att-pdf").checked, xlsx: $("fu-att-xlsx").checked, lib: S.lib }, list: $("fu-list").checked })); }
     function roles() { return { mid: $("fu-cc-mid").checked, top: $("fu-cc-top").checked, dir: $("fu-cc-dir").checked, buyer: $("fu-cc-buyer").checked }; }
 
+    var NAV = { sec: "queues", how: "manual" };
+    function go2(sec, how) {
+      NAV.sec = sec || NAV.sec; NAV.how = how || NAV.how;
+      var channel = NAV.sec === "email" || NAV.sec === "wa";
+      var m = NAV.sec === "email" ? (NAV.how === "auto" ? "auto" : "email") : NAV.sec;
+      setMode(m);
+      if (NAV.sec === "wa" && wa && wa.setAuto) wa.setAuto(NAV.how === "auto");
+      Array.prototype.forEach.call(follow.querySelectorAll("[data-fsec]"), function (b) { var on = b.getAttribute("data-fsec") === NAV.sec; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+      Array.prototype.forEach.call(follow.querySelectorAll("[data-fhow]"), function (b) { var on = b.getAttribute("data-fhow") === NAV.how; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+      var how = follow.querySelector(".fu-how"); if (how) how.hidden = !channel;
+    }
     function setMode(m) {
       S.mode = m;
       ["follow-tabs", "follow-panel", "follow-sub"].forEach(function (id) { var el = follow.querySelector("#" + id); if (el) el.hidden = m !== "queues"; });
@@ -1132,7 +1198,11 @@
       Array.prototype.forEach.call(follow.querySelectorAll("[data-fmode]"), function (b) { var on = b.getAttribute("data-fmode") === m; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
       if (m === "email") boot();
     }
-    follow.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-fmode]"); if (b) setMode(b.getAttribute("data-fmode")); });
+    follow.addEventListener("click", function (e) {
+      var b = e.target.closest && e.target.closest("[data-fmode]"); if (b) { var m = b.getAttribute("data-fmode"); go2(m === "auto" ? "email" : m, m === "auto" ? "auto" : m === "email" ? "manual" : null); return; }
+      var sb = e.target.closest && e.target.closest("[data-fsec]"); if (sb) { go2(sb.getAttribute("data-fsec")); return; }
+      var hb = e.target.closest && e.target.closest("[data-fhow]"); if (hb) go2(null, hb.getAttribute("data-fhow"));
+    });
 
     libraryView($("fu-lib"), { selected: function () { return S.lib || []; }, onChange: function (ids) { S.lib = ids; persist(); draw(); } });
     var reviewDraft = null;
@@ -1513,14 +1583,14 @@
     window.__imdsEmailFor = function (company, kind, handoff) {
       reviewDraft = handoff || null;
       S.kind = kind || "followup"; S.only = company || ""; S.models = []; S.open = company || ""; S.selected = {}; S.results = {}; S.edits = {};
-      go("followup"); setMode("email");
+      go("followup"); go2("email", "manual");
       if (company) window.setTimeout(function () { var g = groups.filter(function (x) { return x.name === company; })[0]; if (g) { S.selected[g.key] = true; S.open = g.key; renderTable(); } }, 0);
       persist();
       window.setTimeout(function () { box.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
     };
     window.__imdsEmailRecap = function () { window.__imdsEmailFor("", "recap"); };
     var sec = location.hash === "#followup" ? new URLSearchParams(location.search).get("section") : "";
-    setMode(sec === "templates" ? "templates" : sec === "whatsapp" ? "wa" : "queues");
+    go2(sec === "templates" ? "templates" : sec === "whatsapp" ? "wa" : sec === "email" ? "email" : "queues", new URLSearchParams(location.search).get("how") === "auto" ? "auto" : "manual");
   }
 
   // ---- Follow-up → Templates & rules ----

@@ -91,7 +91,10 @@ export async function POST(request: NextRequest) {
   if (!auth.userId) return bad("Authentication required.", 401);
   const db = await createClient(); if (!db) return bad("Supabase is not configured.", 503);
   const ct = request.headers.get("content-type") || "";
-  if (ct.startsWith("multipart/form-data")) return upload(request, db, auth.userId, auth.role);
+  if (ct.startsWith("multipart/form-data")) {
+    try { return await upload(request, db, auth.userId, auth.role); }
+    catch (e) { return bad("The file could not be uploaded: " + (e instanceof Error ? e.message : String(e)), 500); }
+  }
   const b = (await request.json().catch(() => null)) as Body | null;
   if (!b?.action) return bad("An action is required.");
   const need = (a: CommAction) => (can(auth.role, a) ? null : bad(`Your role cannot ${a}.`, 403));
@@ -204,7 +207,7 @@ export async function POST(request: NextRequest) {
         await audit(db, auth.userId, "CAMPAIGN_" + String(b.action).toUpperCase().replace("-", "_"), c.id, { parts: b.action === "approve-campaign" ? Object.keys(approvalParts(c, rev)) : undefined });
         return NextResponse.json({ ok: true, status: patch.status });
       }
-      case "quick-send": return quickSend(b, db, auth.userId, auth.role, auth.email);
+      case "quick-send": return await quickSend(b, db, auth.userId, auth.role, auth.email);
       case "create-relay": case "revoke-relay": {
         if (auth.role !== "admin") return bad("Only an admin can set up or remove the WhatsApp relay.", 403);
         const admin = createAdminClient(); if (!admin) return bad("SUPABASE_SERVICE_ROLE_KEY is not set on the server.", 503);

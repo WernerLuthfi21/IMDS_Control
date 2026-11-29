@@ -18,7 +18,7 @@ export const PLACEHOLDERS: Record<Scope, { key: string; label: string; sample: s
     { key: "supplierCode", label: "Supplier code", sample: "S1234" }, { key: "partNo", label: "Part no.", sample: "90910-AB123" },
     { key: "errorType", label: "Error type", sample: "Mass tolerance range" },
   ],
-  custom: [{ key: "name", label: "Recipient name", sample: "Ibu Rina" }],
+  custom: [{ key: "name", label: "Recipient name", sample: "Ibu Rina" }, { key: "supplier", label: "Company", sample: "PT Contoh Komponen" }],
 };
 
 const T = (scope: Scope, channel: Channel, id: string, name: string, subject: string, body: string): OutreachTemplate => ({ id: `${scope}-${channel}-${id}`, scope, channel, name, subject, body, builtIn: true });

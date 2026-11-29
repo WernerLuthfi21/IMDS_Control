@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { findEntry, type Directory } from "@/lib/followup/directory";
 import { TEAM } from "@/lib/followup/render";
 import { WA, type WaRecipient } from "@/lib/followup/whatsapp-core";
+import { commCall, DropZone, NoteLine, SendBar, uploadFiles, type Note, type When } from "@/components/outreach/kit";
 import { dateLabel, isSupplierAction, type TrackerModel, type TrackerPart } from "@/lib/tracker/shared-master";
 
 type Where = "web" | "app" | "link";
@@ -19,7 +20,9 @@ function readSaved(): Saved { try { return JSON.parse(localStorage.getItem(KEY) 
  * private/whatsapp-core.js). Free: each message opens in WhatsApp with the text filled in and a person presses Send.
  * The log records "chat opened", "sent by hand" or "skipped" — never "delivered".
  */
-export function TrackerWhatsApp({ parts, models, dir }: { parts: TrackerPart[]; models: TrackerModel[]; dir: Directory | null; fixture?: boolean }) {
+/** `auto`: Follow-up → WhatsApp → Automate. Same selection and per-supplier messages; the WA Relay bot sends them
+ *  (via /api/comm quick-send, the text of each supplier travels as its own {msg}) instead of you opening every chat. */
+export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady = false, onSent }: { parts: TrackerPart[]; models: TrackerModel[]; dir: Directory | null; fixture?: boolean; auto?: boolean; relayReady?: boolean; onSent?: () => void }) {
   const [saved] = useState(readSaved);
   const [kind, setKind] = useState<"supplier" | "community">("supplier");
   const [scope, setScope] = useState(saved.scope || "open");
@@ -44,6 +47,9 @@ export function TrackerWhatsApp({ parts, models, dir }: { parts: TrackerPart[]; 
   const [notice, setNotice] = useState("");
   const [com, setCom] = useState({ scope: "open", names: false, link: saved.comLink || "", body: null as string | null });
   const runBox = useRef<HTMLDivElement>(null);
+  const [files, setFiles] = useState<File[]>([]), [busy, setBusy] = useState(""), [autoNote, setAutoNote] = useState<Note>(null);
+  const [myWa, setMyWa] = useState(() => { try { return localStorage.getItem("imds-outreach-my-wa") || ""; } catch { return ""; } });
+  useEffect(() => { try { localStorage.setItem("imds-outreach-my-wa", myWa); } catch { /* private mode */ } }, [myWa]);
 
   useEffect(() => {
     try { localStorage.setItem(KEY, JSON.stringify({ scope, who, fb, gap, tpl, my, where, list, sender, comLink: com.link })); } catch { /* storage unavailable */ }
@@ -133,9 +139,21 @@ export function TrackerWhatsApp({ parts, models, dir }: { parts: TrackerPart[]; 
 
   const step = run?.q[run.i];
   const done = run ? run.q.filter((s) => s.state === "sent").length : 0, skipped = run ? run.q.filter((s) => s.state === "skipped").length : 0;
-  return <section className="trk-panel trk-wa" aria-label="WhatsApp blast">
+  async function blast(mode: "test" | "now" | "schedule", when?: When) {
+    const recipients = picked.flatMap((g) => g.to.map((r) => ({ name: r.name || g.name, address: r.phone, values: { msg: msg(g, r), supplier: g.name } })));
+    if (!recipients.length || busy) return;
+    if (mode === "now" && !window.confirm(`Send ${recipients.length} WhatsApp message(s) now through the WA Relay? Each supplier gets only its own text.`)) return;
+    setBusy(mode); setAutoNote(null);
+    try {
+      const up = files.length ? await uploadFiles(files) : [];
+      const j = await commCall<{ queued?: number; note?: string; skipped?: { name: string; reason: string }[]; recipients?: number }>({ action: "quick-send", scope: "tracker", channel: "whatsapp", mode, name: "Tracker WhatsApp blast", body: "{msg}", recipients, files: up, testTo: myWa, schedule: when });
+      setAutoNote({ k: "ok", t: mode === "schedule" ? `Scheduled for ${j.recipients} recipient(s).` : (mode === "test" ? "Test: " : "") + (j.note || `${j.queued} queued.`) + (j.skipped?.length ? ` Skipped ${j.skipped.length}: ${j.skipped.slice(0, 3).map((x) => x.name + " (" + x.reason + ")").join("; ")}` : "") });
+      if (mode !== "test") { setSel((s) => ({ ...s, ...Object.fromEntries(picked.map((g) => [g.name, false])) })); setFiles([]); onSent?.(); }
+    } catch (e) { setAutoNote({ k: "err", t: (e as Error).message }); } finally { setBusy(""); }
+  }
+  return <section className="trk-panel trk-wa" aria-label={auto ? "WhatsApp automate" : "WhatsApp blast"}>
     <div className="trk-wa-top">
-      <p className="trk-muted">Free: each message opens in WhatsApp with the text filled in, and you press <b>Send</b> there. No paid API, no robot on your number. A supplier only ever sees its own parts.</p>
+      <p className="trk-muted">{auto ? <>Automatic: the <b>WA Relay</b> on your PC sends every selected supplier its own message (and the files), one by one within working hours and the daily limit. Anyone who replies STOP is never messaged again.</> : <>Free: each message opens in WhatsApp with the text filled in, and you press <b>Send</b> there. No paid API, no robot on your number. A supplier only ever sees its own parts.</>}</p>
       <div className="trk-chips" role="radiogroup" aria-label="WhatsApp message type">
         <button type="button" role="radio" className="trk-chip" aria-checked={kind === "supplier"} onClick={() => setKind("supplier")}>Per supplier</button>
         <button type="button" role="radio" className="trk-chip" aria-checked={kind === "community"} onClick={() => setKind("community")}>Community message</button>
@@ -161,10 +179,15 @@ export function TrackerWhatsApp({ parts, models, dir }: { parts: TrackerPart[]; 
             <button type="button" className="btn" onClick={() => setText(null)}>Reset text</button>
             <label className="trk-check"><input type="checkbox" checked={list} onChange={(e) => setList(e.target.checked)} /> List part numbers</label>
           </div>
+          {auto ? <>
+            <DropZone files={files} onChange={setFiles} max={3} maxMb={16} hint="Sent with every message · PDF, PNG, JPG, XLSX · up to 3 files"/>
+            <label>Your WhatsApp number (for “Send test to me”)<input inputMode="tel" value={myWa} onChange={(e) => setMyWa(e.target.value)} placeholder="0812…"/></label>
+          </> : <>
           <div className="trk-chips" role="radiogroup" aria-label="Open in">
             {([["web", "WhatsApp Web"], ["app", "WhatsApp app"], ["link", "wa.me link (phone)"]] as const).map(([w, l]) => <button type="button" role="radio" key={w} className="trk-chip" aria-checked={where === w} onClick={() => setWhere(w)}>{l}</button>)}
           </div>
           <p className="trk-muted">{where === "web" ? "Opens web.whatsapp.com in one tab that is reused for every message. Sign in there once with the QR code." : where === "app" ? "Opens the WhatsApp app on this computer (WhatsApp Desktop must be installed)." : "Opens wa.me — works on a phone or when WhatsApp Web is blocked."}</p>
+          </>}
         </div>
         <div className="trk-compose-preview">
           <div className="trk-row"><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter suppliers…" aria-label="Filter suppliers" />
@@ -187,11 +210,15 @@ export function TrackerWhatsApp({ parts, models, dir }: { parts: TrackerPart[]; 
             </div>; })}</div>}
         </div>
       </div>
-      <div className="trk-wa-dock">
+      {auto ? <div className="trk-wa-dock ob-dock">
+        <span><b>{count ? `${count} WhatsApp message${count === 1 ? "" : "s"} to ${picked.length} supplier${picked.length === 1 ? "" : "s"}` : "Select suppliers"}</b><small className="trk-muted">{relayReady ? " Sent by the WA Relay, 25–75 s apart, working hours only." : " Connect the WhatsApp sender above first."}</small></span>
+        <SendBar busy={busy} disabled={!relayReady || !count} count={count} onTest={() => void blast("test")} onNow={() => void blast("now")} onSchedule={(w) => void blast("schedule", w)} allowRecurring={false}/>
+        <NoteLine note={autoNote}/>
+      </div> : <div className="trk-wa-dock">
         <label className="trk-check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> These are work contacts who expect IMDS messages, and the text holds nothing confidential.</label>
         <span><b>{count ? `${count} WhatsApp message${count === 1 ? "" : "s"} to ${picked.length} supplier${picked.length === 1 ? "" : "s"}` : "Select suppliers"}</b></span>
         <button type="button" className="btn btn-primary" disabled={!count || !ok || !!run} onClick={() => setRun({ i: 0, q: picked.flatMap((g) => g.to.map((r) => ({ g, r, msg: msg(g, r), state: "todo" as const }))) })}>{count ? "Start · " + count : "Start"}</button>
-      </div>
+      </div>}
       {run && <div ref={runBox} className="trk-wa-run" role="region" aria-label="WhatsApp blast in progress" onKeyDown={(e) => {
         if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === "TEXTAREA") return;
         const m = { o: "open", s: "sent", k: "skip" } as const, a = m[e.key.toLowerCase() as keyof typeof m];
