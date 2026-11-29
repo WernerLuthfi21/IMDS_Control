@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-11-29 · Free WhatsApp auto-blast through the WA Relay
+
+- `tools/wa-relay`: a small Node bot (Baileys 6.7.24, pinned) on the owner's PC.
+  - Links a dedicated WhatsApp number by QR.
+  - Claims one approved, consented message at a time from `/api/comm/relay`.
+  - Checks that the number is on WhatsApp, sends the text and files, and reports sent / not on WhatsApp / failed before send / unknown.
+  - Forwards delivered / read receipts and STOP opt-outs.
+  - Pacing: working hours only, daily cap, 25–75 s random gap.
+  - `npm run dry-run` sends nothing.
+- `/api/comm/relay` (Bearer `COMM_WA_RELAY_TOKEN`) reuses the same pre-dispatch checks and fenced outcomes as the worker; relay leases are 45 min.
+- Relay mode approves WhatsApp free text without a Meta template; the Cloud API path is unchanged.
+- Migration `20261129020000_comm_claim_by_channel.sql`: the claim takes an optional channel.
+- Campaigns header shows relay connected / last seen / sent today.
+- Guide: PANDUAN 6h.
+
 ## 2026-11-29 · Judgement fits the screen, faster loading, one communication workspace
 
 - Judgement on laptops and tablets:

@@ -9,7 +9,7 @@ import { can, type CommAction } from "@/lib/comm/permissions";
 import { CAPS } from "@/lib/comm/providers/types";
 import { missingVariables, render, undefinedPlaceholders, valuesFor, waPlaceholderProblems } from "@/lib/comm/render";
 import { slotsBetween } from "@/lib/comm/schedule";
-import { whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
+import { waMode, whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
 import type { Campaign, Consent, Contact, FileRef, TemplateRevision } from "@/lib/comm/types";
 
 export const runtime = "nodejs";
@@ -55,12 +55,17 @@ export async function GET() {
     const revs = revisions.map(revisionOf);
     const camps = campaigns.map((r) => { const c = campaignOf(r), rev = revs.find((x) => x.id === c.revisionId); return { ...c, changed: rev ? changedSinceApproval(c, rev) : ["template missing"] }; });
     return NextResponse.json({ role: auth.role, me: auth.userId, can: Object.fromEntries((["compose", "approve", "schedule", "send", "stop", "audit", "consent"] as CommAction[]).map((a) => [a, can(auth.role, a)])),
-      templates, revisions: revs, campaigns: camps, contacts: contacts.map(contactOf), consents, files, jobs, caps: CAPS, provider: { whatsapp: Boolean(whatsappProvider()), worker: workerEnabled() } }, { headers: { "Cache-Control": "private, no-store" } });
+      templates, revisions: revs, campaigns: camps, contacts: contacts.map(contactOf), consents, files, jobs, caps: CAPS, provider: { whatsapp: Boolean(whatsappProvider()), worker: workerEnabled(), mode: waMode(), relay: await relayHeartbeat(db) } }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
     if (/does not exist|schema cache/i.test(m)) return NextResponse.json({ tableMissing: true, error: "Run supabase/migrations/20261129010000_communication_foundation.sql first." }, { status: 503 });
     return bad(m, 500);
   }
+}
+
+async function relayHeartbeat(db: Db) {
+  const { data } = await db.from("audit_events").select("created_at,metadata").eq("action", "COMM_RELAY_HEARTBEAT").order("created_at", { ascending: false }).limit(1);
+  return data?.[0] ? { at: String(data[0].created_at), ...(data[0].metadata as Record<string, unknown>) } : null;
 }
 
 type Body = Row & { action?: string };
@@ -171,13 +176,13 @@ export async function POST(request: NextRequest) {
         let patch: Row = {};
         if (b.action === "approve-campaign") {
           if (c.createdBy === auth.userId) return bad("A second person must approve the campaign.", 409);
-          try { patch = { approval: approve(c, rev, auth.userId, now), status: "approved" }; } catch (e) { return bad(e instanceof Error ? e.message : String(e), 409); }
+          try { patch = { approval: approve(c, rev, auth.userId, now, { providerCheck: waMode() !== "relay" }), status: "approved" }; } catch (e) { return bad(e instanceof Error ? e.message : String(e), 409); }
         } else if (b.action === "activate" || b.action === "resume") {
           const changed = changedSinceApproval(c, rev);
           if (changed.length) return bad("Changed since approval: " + changed.join(", ") + ". Approve again.", 409);
           const est = estimateCost(c.audience.contactIds.length, 1, c.limits);
           if (!est.withinCap) return bad(`Estimated USD ${est.usd} per run exceeds the cost cap of USD ${c.limits.costCapUsd}.`, 409);
-          if (c.channel === "whatsapp" && !can(auth.role, "send")) return bad("Only an admin can activate a WhatsApp provider campaign.", 403);
+          if (c.channel === "whatsapp" && !can(auth.role, "send")) return bad("Only an admin can activate a WhatsApp campaign.", 403);
           patch = { status: "active" };
         } else patch = { status: b.action === "pause" ? "paused" : "stopped" };
         const { error } = await db.from("comm_campaigns").update({ ...patch, updated_at: now }).eq("id", c.id);

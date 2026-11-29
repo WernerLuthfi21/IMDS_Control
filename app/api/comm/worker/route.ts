@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { SupabaseStore } from "@/lib/comm/supabase-store";
 import { dueSlots } from "@/lib/comm/schedule";
 import { planRun, workOnce } from "@/lib/comm/outbox";
-import { whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
+import { waMode, whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
 import { syncImdsContacts } from "@/lib/comm/imds-sync";
 import type { Campaign } from "@/lib/comm/types";
 
@@ -39,9 +39,10 @@ export async function GET(request: NextRequest) {
     for (const slot of missed) { const r = await store.createRun(c.id, slot, now.toISOString()); if (r) await db.from("comm_runs").update({ outcome: "missed: not sent late" }).eq("id", r.id); }
     for (const slot of due) { try { planned.push({ campaign: c.id, slot, ...(await planRun(store, c.id, slot, now, c.values || {})) }); } catch (e) { planned.push({ campaign: c.id, slot, error: e instanceof Error ? e.message : String(e) }); } }
   }
-  const provider = whatsappProvider();
+  // Relay mode: the bot on the owner's PC claims and sends through /api/comm/relay; the worker only plans.
+  const provider = waMode() === "cloud" ? whatsappProvider() : null;
   const report = provider
     ? await workOnce(store, provider, { now: () => new Date(), leaseMs: 120_000, batch: 50, maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), fileBytes: (f) => store.fileBytes(f), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" })
-    : { note: "No official provider configured: jobs stay queued.", expiredToUnknown: await store.expireHandedOff(now.toISOString()) };
+    : { note: waMode() === "relay" ? "Relay mode: the WA Relay bot sends the queued jobs." : "No WhatsApp sender configured: jobs stay queued.", expiredToUnknown: await store.expireHandedOff(now.toISOString()) };
   return NextResponse.json({ imds, planned, report }, { headers: { "Cache-Control": "no-store" } });
 }

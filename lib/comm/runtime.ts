@@ -11,3 +11,11 @@ export function whatsappProvider(): Provider | null {
   return new WhatsAppCloudProvider({ ...base, timeoutMs: 15_000, mediaId: mediaUploader(base) });
 }
 export const workerEnabled = () => process.env.COMM_WORKER_ENABLED === "1";
+
+/** "relay" (free: the IMDS WA Relay bot on the owner's PC sends from a normal WhatsApp number) or "cloud" (official
+ *  Cloud API, paid per template). Relay is the default when a relay token is set and the Cloud API is not enabled. */
+export function waMode(): "relay" | "cloud" | "off" {
+  const e = process.env;
+  if (e.COMM_WA_MODE === "cloud" || (!e.COMM_WA_MODE && e.COMM_WA_ENABLED === "1")) return whatsappProvider() ? "cloud" : "off";
+  return e.COMM_WA_RELAY_TOKEN?.trim() ? "relay" : "off";
+}
