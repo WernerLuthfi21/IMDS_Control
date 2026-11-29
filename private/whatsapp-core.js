@@ -116,3 +116,5 @@
 
     return { normPhone: normPhone, splitPhones: splitPhones, isMobile: isMobile, mask: mask, pretty: pretty, recipients: recipients, pick: pick, fill: fill, partList: partList, clip: clip, link: link, daysSince: daysSince, greeting: greeting, greetingEn: greetingEn, TEMPLATES: TEMPLATES, COMMUNITY: COMMUNITY, PEOPLE: PEOPLE, MAX_TEXT: MAX_TEXT };
   })();
+  /* The same file is imported by the React Tracker (lib/followup/whatsapp-core.ts); inside the legacy page there is no module. */
+  if (typeof module !== "undefined" && module.exports) module.exports = WA_CORE;

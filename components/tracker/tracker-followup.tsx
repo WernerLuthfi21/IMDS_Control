@@ -1,4 +1,7 @@
 "use client";
+import { TrackerComposer, type Account } from "./tracker-composer";
+import { TrackerWhatsApp } from "./tracker-whatsapp";
+import type { Directory } from "@/lib/followup/directory";
 
 import { useEffect, useState } from "react";
 import { TrackerQueues } from "./tracker-queues";
@@ -20,12 +23,10 @@ import {
   type Automation,
 } from "@/lib/followup/schedule";
 import {
-  isSupplierAction,
   type TrackerPart,
   type TrackerModel,
   type TrackerDueDates,
 } from "@/lib/tracker/shared-master";
-import { renderSupplierEmail } from "@/lib/followup/render";
 import type { LibraryFile } from "@/lib/followup/library";
 
 type FileInfo = Omit<LibraryFile, "base64">;
@@ -37,6 +38,7 @@ type Props = {
   due: TrackerDueDates;
   fixture: boolean;
   compose: (company: string) => string;
+  supplierPdf: (company: string) => Promise<{ name: string; base64: string }>;
 };
 
 function TemplateEditor({
@@ -362,6 +364,7 @@ export function TrackerFollowup({
   due,
   fixture,
   compose,
+  supplierPdf,
 }: Props) {
   const [settings, setSettings] = useState<Settings | null>(
     fixture ? { value: DEFAULT_CONFIG, version: 1 } : null,
@@ -369,14 +372,9 @@ export function TrackerFollowup({
   const [canEdit, setCanEdit] = useState(fixture),
     [files, setFiles] = useState<FileInfo[]>([]),
     [error, setError] = useState("");
-  const [picked, setPicked] = useState(""),
-    [templateId, setTemplateId] = useState(""),
-    [working, setWorking] = useState(false);
 
-  const [senders, setSenders] = useState<string[]>(
-      fixture ? ["Fixture sender"] : [],
-    ),
-    [sender, setSender] = useState("");
+  const [account, setAccount] = useState<Account>(fixture ? { canDraft: true, configured: false, canSend: false, me: "fixture@example.invalid" } : {}),
+    [dir, setDir] = useState<Directory | null>(null);
   const [fileNotice, setFileNotice] = useState(""),
     [fileBusy, setFileBusy] = useState(false);
   useEffect(() => {
@@ -393,11 +391,9 @@ export function TrackerFollowup({
       read("/api/imds-master/attachments"),
     ])
       .then(([cfg, account, library]) => {
+        setAccount(account);
         setSettings({ value: sanitizeConfig(cfg.value), version: cfg.version });
         setCanEdit(Boolean(account.canConfigure) && !cfg.tableMissing);
-        setSenders(
-          (account.senders ?? []).map((s: { name: string }) => s.name),
-        );
         setFiles(library.files ?? []);
         if (library.error) setFileNotice(library.error);
       })
@@ -406,6 +402,15 @@ export function TrackerFollowup({
       });
     return () => c.abort();
   }, [fixture]);
+  // Directory (contacts, phones, buyers) for recipients and WhatsApp; the same versioned settings record as the Directory view.
+  useEffect(() => {
+    const c = new AbortController();
+    fetch("/api/imds-master/settings?key=directory", { cache: "no-store", signal: c.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j?.value) setDir(j.value as Directory); })
+      .catch(() => { /* recipients fall back to the master e-mail; WhatsApp shows "no number" */ });
+    return () => c.abort();
+  }, []);
   async function save(value: FollowupConfig) {
     if (!settings || !canEdit)
       throw new Error("Workspace configuration access is required.");
@@ -497,83 +502,6 @@ export function TrackerFollowup({
       setFileBusy(false);
     }
   }
-  const [edits, setEdits] = useState<
-    Record<string, { subject?: string; body?: string }>
-  >({});
-  const [composeError, setComposeError] = useState("");
-  const eligible = parts.filter(
-    (p) => isSupplierAction(p.status) || (working && p.status === "process"),
-  );
-  const names = [...new Set(eligible.map((p) => p.company))].sort();
-  const company = names.includes(picked) ? picked : names[0] || "";
-  const selected = eligible.filter((p) => p.company === company);
-  const config = settings?.value;
-  const template =
-    config?.templates.find((t) => t.id === templateId) ??
-    config?.templates.find((t) => t.id === config.defaults.followup);
-  const preview =
-    template && config && selected.length
-      ? renderSupplierEmail({
-          template,
-          config,
-          kind: template.kind,
-          supplier: company,
-          code: selected[0].vendorCode,
-          due,
-          sender: sender || senders[0] || "",
-          parts: selected.map((p) => ({
-            partNo: p.partNo,
-            partName: p.partName,
-            model: p.model,
-            status: p.status,
-            target: String(p.source.submission_plan || "").slice(0, 10) || null,
-          })),
-          modelOrder: models.map((m) => m.key),
-          now: new Date(),
-        })
-      : null;
-  const scopeIds = selected
-    .map((p) => p.masterId)
-    .filter(Boolean)
-    .sort();
-  const editKey = JSON.stringify([
-    company,
-    template?.id,
-    sender || senders[0],
-    scopeIds,
-    preview?.subject,
-    preview?.body,
-  ]);
-  const edit = edits[editKey] ?? {};
-  function changeDraft(field: "subject" | "body", value: string) {
-    setEdits((list) => ({
-      ...list,
-      [editKey]: { ...list[editKey], [field]: value },
-    }));
-  }
-  function reviewDraft(event: React.MouseEvent<HTMLAnchorElement>) {
-    if (!preview || !template) return;
-    try {
-      sessionStorage.setItem(
-        "imds-tracker-compose-handoff",
-        JSON.stringify({
-          company,
-          kind: template.kind,
-          template: template.id,
-          sender: sender || senders[0],
-          working,
-          models: modelScope ? [modelScope] : [],
-          ids: scopeIds,
-          edits: edit,
-        }),
-      );
-    } catch {
-      event.preventDefault();
-      setComposeError(
-        "The browser could not carry this draft into the composer. Copy your edits before opening the existing Tracker.",
-      );
-    }
-  }
   return (
     <>
       <header className="trk-view-heading">
@@ -608,89 +536,26 @@ export function TrackerFollowup({
               label: "Compose email",
               hint: "Supplier preview",
               content: (
-                <section className="trk-panel">
-                  <label>
-                    Supplier
-                    <select
-                      value={company}
-                      onChange={(e) => setPicked(e.target.value)}
-                    >
-                      {names.map((n) => (
-                        <option key={n}>{n}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={working}
-                      onChange={(e) => setWorking(e.target.checked)}
-                    />{" "}
-                    Include working parts
-                  </label>
-                  <label>
-                    Template
-                    <select
-                      value={template?.id ?? ""}
-                      onChange={(e) => setTemplateId(e.target.value)}
-                    >
-                      {settings.value.templates
-                        .filter((t) => t.kind !== "recap")
-                        .map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                  <label>
-                    Sender
-                    <select
-                      value={sender || senders[0] || ""}
-                      onChange={(e) => setSender(e.target.value)}
-                    >
-                      {senders.map((n) => (
-                        <option key={n}>{n}</option>
-                      ))}
-                    </select>
-                  </label>
-                  {preview && (
-                    <>
-                      <h2>Message preview</h2>
-                      <label>
-                        Draft subject
-                        <input
-                          value={edit.subject ?? preview.subject}
-                          onChange={(e) =>
-                            changeDraft("subject", e.target.value)
-                          }
-                        />
-                      </label>
-                      <label>
-                        Draft body
-                        <textarea
-                          rows={12}
-                          value={edit.body ?? preview.body}
-                          onChange={(e) => changeDraft("body", e.target.value)}
-                        />
-                      </label>
-                    </>
-                  )}
-                  {composeError && <p role="alert">{composeError}</p>}
-                  {company && (
-                    <a
-                      className="btn"
-                      onClick={reviewDraft}
-                      href={compose(company).replace(
-                        "action=reminder",
-                        "action=review-draft",
-                      )}
-                    >
-                      Open existing composer for {company}
-                    </a>
-                  )}
-                </section>
+                <TrackerComposer
+                  parts={parts}
+                  models={models}
+                  due={due}
+                  config={settings.value}
+                  dir={dir}
+                  files={files}
+                  account={account}
+                  fixture={fixture}
+                  supplierPdf={supplierPdf}
+                  reviewHref={compose}
+                  modelScope={modelScope}
+                />
               ),
+            },
+            {
+              id: "whatsapp",
+              label: "WhatsApp blast",
+              hint: "Free, one by one",
+              content: <TrackerWhatsApp parts={parts} models={models} dir={dir} fixture={fixture} />,
             },
             {
               id: "auto",
@@ -774,9 +639,6 @@ export function TrackerFollowup({
       <div className="trk-row">
         <a className="btn" href="/imds-tracker#followup">
           Open all follow-up controls
-        </a>
-        <a className="btn" href="/follow-up?channel=whatsapp">
-          WhatsApp drafts
         </a>
       </div>
     </>

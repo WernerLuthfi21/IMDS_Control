@@ -78,3 +78,32 @@ All nine primary views now render from the React preview. The Follow-up queues i
 Reports now generates executive and supplier PDFs directly in React using the standalone Tracker's drawing routines. The standalone source remains independently usable. [Original and React sample PDFs with comparison results](evidence/tracker-stage-9c/pdf/README.md).
 
 Remaining parity work includes every source connection and file-handle recovery, binary XLS intake, clarification-file processing, detailed per-part interactions, full native recipient/attachment review and dispatch, richer scheduler fields and attachment replacement. Role-policy, accessibility and responsive coverage still require the full Stage 11 matrix. Keep the protected legacy route canonical. Stage 10 remains separately scoped.
+
+## Parity register (single status source) · 2026-11-29
+
+Statuses: **Native verified** (React path exercised by E2E on the synthetic fixture with stubbed APIs) · **Native, not verified** (React path exists, not yet compared) · **Legacy** (still opens /imds-tracker) · **Blocked** (needs owner, credentials or authenticated session). Fixture = `/tracker-migration/fixture` + `e2e/tracker-views.spec.ts`; no authenticated session, no real provider.
+
+| Workflow | Legacy (private/imds-tracker.html) | React | Data / role | Status | Evidence / remaining |
+| --- | --- | --- | --- | --- | --- |
+| Overview KPIs, model cards, recap | renderOverview | tracker-overview.tsx | tracker-data, due_dates; all roles | Native verified | 9A spec (light/dark). Large-dataset timing open. |
+| Model Tracker | renderModels | tracker-models.tsx | same | Native verified | 9A spec. |
+| Supplier list, filters, sort | renderSuppliers | tracker-suppliers.tsx | same | Native verified | 9B spec. |
+| Supplier drawer: status by hand, Follow the workbook | statusItems / setPartStatus | tracker-supplier-drawer.tsx | part-ops set-status, follow-workbook; admin/preparer/reviewer | Native verified | "supplier drawer" spec: both master IDs of a consolidated part. |
+| Drawer Actions: renumber, set target, move, Check, Stop run | partMenuItems | row-menu.tsx + tracker-part-actions.tsx | part-ops | Native verified | Renumber disabled for multi-row parts; cancel sends nothing; Escape returns focus. |
+| Supplier due date + Apply to all | applySupplierDue | tracker-supplier-drawer.tsx | settings due_dates (versioned) + set-target | Native verified | PUT payload and set-target IDs checked. 409 → reload message. |
+| Supplier PDF / Export Excel (drawer) | generateSupplierPDF / exportSupplierXlsx | pdf-export.ts / supplier-xlsx.ts | browser | Native verified | XLSX sheet, title, header, row values checked; PDF via the ported renderer (9C PDF evidence). Byte compare of XLSX vs SheetJS output not done (different writers). |
+| Add part numbers (paste) | addPartsFlow | tracker-add-parts.tsx | parts/add preview/commit | Native, not verified | Uses the same API; E2E for preview/commit open. |
+| Clarification workbook | clarification drop | — | browser + part-ops | Legacy | Drawer links to the legacy drawer. |
+| Directory read/edit/import/backup/restore | dir-* | tracker-directory.tsx, directory-import.tsx | settings directory (versioned) | Native verified (XLSX/XLSM) | Binary XLS importer: Legacy. |
+| Check: resolve, stop log, restore | renderCheck | tracker-check.tsx | part-ops, part_log | Native verified | 9C spec. Concurrent edit / role-denied open. |
+| Reports PDF executive/supplier | generateSummaryPDF | tracker-reports.tsx | browser | Native verified | 9C PDF evidence (4 + 1 pages). Multipage visual compare open. |
+| History recaps | renderHistory | tracker-history.tsx | browser storage | Native verified | 9D spec. |
+| Settings: model display, deadlines | renderSettings | tracker-settings.tsx | settings due_dates | Native verified | 9D spec. |
+| Settings: data source (workbook handle, OneDrive, Graph, MD System import, Excel sync) | source panel | — | browser file handles, import-master, sync | Legacy | Largest open gap; /imds-tracker/master still canonical. |
+| Follow-up queues | renderFollowup | tracker-queues.tsx | tracker-data | Native verified | 9E spec. |
+| Compose e-mail: recipients, CC roles, buyer, files, Test / Outlook draft / Send | shared-master-sync.js composer | tracker-composer.tsx | followups POST (HTTP 202 = handed off) | Native verified (stub) | "native composer" spec: Seals-only To/CC (look-alike "Fixture Seal" excluded), both master IDs, browser PDF bytes, draft .eml. Live send not exercised. The original composer stays reachable. |
+| Recap e-mail to all suppliers | composer recap | — | followups POST | Legacy | Open. |
+| Automatic schedules, templates, attachment library | Automatic panel | tracker-followup.tsx | settings followup_config, attachments | Native verified (config) | Replace-file and per-message selection: Native, not verified. |
+| WhatsApp blast (per supplier, community) | initWaPanel | tracker-whatsapp.tsx | Directory phones, followups/whatsapp log | Native verified (stub) | Same private/whatsapp-core.js; log: opened / sent by hand / skipped, never delivered. |
+
+Cutover remains **NO-GO** until the data-source panel, recap e-mail, clarification workbook and binary XLS are native, and the Stage 11 authenticated role matrix passes.

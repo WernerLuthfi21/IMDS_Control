@@ -363,3 +363,39 @@
   .trk-parts .trk-act { text-align: left; }
 }
 .trk-chip[aria-pressed="true"] b { background: color-mix(in srgb, var(--on-violet) 24%, transparent); color: var(--on-violet); }
+
+/* Native composer and WhatsApp blast */
+.trk-compose-grid { display: grid; grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.trk-compose-set, .trk-compose-preview { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.trk-compose-set label, .trk-compose-preview label, .trk-compose-send label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-sm); font-weight: 600; }
+.trk-compose-set label.trk-check, .trk-compose-send label.trk-check, .trk-wa-dock label.trk-check { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
+.trk-compose input:not([type="checkbox"]), .trk-compose select, .trk-compose textarea, .trk-wa input:not([type="checkbox"]), .trk-wa select, .trk-wa textarea { min-height: 36px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--surface); color: var(--ink); font: inherit; font-weight: 400; }
+.trk-compose textarea, .trk-wa textarea { resize: vertical; line-height: 1.45; }
+.trk-compose [aria-invalid="true"] { border-color: var(--bad); }
+.trk-fieldset { border: 1px solid var(--line); border-radius: var(--r-2); padding: var(--s-2) var(--s-3); display: flex; flex-direction: column; gap: 6px; }
+.trk-fieldset legend { font-size: var(--text-sm); font-weight: 700; padding: 0 4px; }
+.trk-recipients { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0 0 var(--s-2); font-size: var(--text-sm); }
+.trk-recipients dt { font-weight: 700; color: var(--muted); }
+.trk-recipients dd { margin: 0; overflow-wrap: anywhere; }
+.trk-bad { color: var(--bad); font-weight: 600; }
+.trk-compose-send { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); align-items: center; margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.trk-chip[aria-checked="true"] { border-color: var(--violet-solid); background: var(--violet-solid); color: var(--on-violet); }
+.trk-chip:disabled { opacity: .5; cursor: not-allowed; }
+.trk-wa-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-2); margin-bottom: var(--s-3); }
+.trk-wa-top p { max-width: 70ch; margin: 0; }
+.trk-wa-table { max-height: min(46vh, 420px); overflow: auto; }
+.trk-wa-table th[scope="row"] small { display: block; }
+.trk-wa-to { display: block; white-space: nowrap; }
+.trk-wa-prev h3 { margin: var(--s-2) 0; }
+.trk-wa-msg { border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--s-2); margin-bottom: var(--s-2); background: var(--surface); }
+.trk-wa-bubble { display: block; width: 100%; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; border-radius: 12px 12px 12px 4px; border: 1px solid var(--ok-soft); background: var(--ok-soft); color: var(--ink); font-size: var(--text-sm); line-height: 1.45; max-height: 320px; overflow: auto; }
+.trk-wa-dock { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: center; margin-top: var(--s-3); padding: var(--s-3); border-radius: var(--r-3); background: var(--surface-2); border: 1px solid var(--line); position: sticky; bottom: 0; z-index: 2; }
+.trk-wa-dock label { flex: 1 1 20rem; }
+.trk-wa-run { margin-top: var(--s-3); padding: var(--s-3); border: 2px solid var(--violet); border-radius: var(--r-3); background: var(--surface); display: flex; flex-direction: column; gap: var(--s-2); }
+.trk-wa-run h3 { margin: 0; overflow-wrap: anywhere; }
+.trk-wa-run kbd { font: 700 11px var(--f-mono, monospace); padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; margin-right: 4px; opacity: .75; }
+.trk-progress-line { display: flex; gap: var(--s-2); align-items: center; }
+.trk-progress-line progress { flex: 1; accent-color: var(--violet); }
+@media (max-width: 900px) { .trk-compose-grid { grid-template-columns: 1fr; } .trk-wa-table { max-height: none; } }
+.trk-check { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px; text-align: left; }
+.trk-check input[type="checkbox"] { width: auto !important; min-height: 0; flex: none; margin: 0; }

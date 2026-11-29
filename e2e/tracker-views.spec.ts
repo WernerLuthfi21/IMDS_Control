@@ -13,6 +13,12 @@ const fixtureSource = legacySource.replace(anchor, () => "  tryAutoReconnect();\
   .replaceAll("__IMDS_USER_INITIALS__", "FX")
   .replaceAll("__IMDS_USER_ROLE__", "viewer");
 
+// SYNTHETIC directory: example.invalid addresses and invented numbers. "Fixture Seal" is a look-alike name with its own contacts.
+const fixtureDirectory = { entries: {
+  "FIXTURE SEALS": { name: "Fixture Seals", code: "FIXTURE-SEALS", f: { pic1_name: "Rina", pic1_email: "rina@seals.example.invalid", pic1_phone: "0812-0000-1111", spv_email: "spv@seals.example.invalid", buyer: "Puguh" }, x: [{ name: "Always", email: "always@seals.example.invalid", role: "cc" }] },
+  "FIXTURE SEAL": { name: "Fixture Seal", code: "FIXTURE-SEAL", f: { pic1_name: "Other", pic1_email: "other@seal.example.invalid", pic1_phone: "0813-9999-0000" } },
+  "FIXTURE GEARS": { name: "Fixture Gears", code: "FIXTURE-GEARS", f: { staff_name: "Sari", staff_email: "staff@gears.example.invalid", staff_phone: "+62 815 0000 3333" } } }, buyers: {}, aliases: {} };
+
 async function serveLegacyFixture(context: BrowserContext) {
   await context.route("**/*", async route => {
     const request = route.request();
@@ -26,6 +32,7 @@ async function serveLegacyFixture(context: BrowserContext) {
       const { version, ...value } = trackerFixture.dueDates;
       return route.fulfill({ json: { version, value } });
     }
+    if (url.pathname === "/api/imds-master/settings" && url.searchParams.get("key") === "directory") return route.fulfill({ json: { exists: true, version: 1, value: fixtureDirectory } });
     if (url.pathname === "/api/imds-master/settings") return route.fulfill({ json: { exists: true, version: 1, value: url.searchParams.get("key") === "followup_config" ? DEFAULT_CONFIG : null } });
     if (url.pathname === "/api/imds-master/followups") return route.fulfill({ json: { configured: false, canDraft: true, lastSent: {}, role: "viewer" } });
     if (url.pathname === "/api/imds-master/sync") return route.fulfill({ json: { configured: false } });
@@ -357,4 +364,81 @@ test("supplier drawer: status menu, Actions menu, due dates and Excel are native
   // Search ignores dashes.
   await drawer.getByLabel("Find a part number or name").fill("fix201");
   await expect(drawer.getByRole("row", { name: /FIX-201/ })).toBeVisible();
+});
+
+test("native composer: recipients, scope and attachments of the chosen supplier only; test send and Outlook draft", async ({ page, context }) => {
+  await serveLegacyFixture(context);
+  const posts: Record<string, unknown>[] = [];
+  await page.route("**/api/imds-master/followups", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const b = route.request().postDataJSON(); posts.push(b);
+    if (b.mode === "draft") return route.fulfill({ json: { draft: true, fileName: "IMDS_Fixture_Seals.eml", eml: Buffer.from("To: x\r\n\r\nbody").toString("base64"), to: b.to, cc: b.cc, attachments: ["a.pdf"] } });
+    return route.fulfill({ status: 202, json: { sent: true, handedOff: true, to: b.to, test: b.test, attachments: [] } });
+  });
+  await page.goto("/tracker-migration/fixture#followup");
+  await page.getByRole("tab", { name: /Compose email/ }).click();
+  const compose = page.getByRole("region", { name: "Compose e-mail" });
+  await compose.getByRole("combobox", { name: "Supplier", exact: true }).selectOption("Fixture Seals");
+  await expect(compose.locator(".trk-recipients dd").first()).toHaveText("rina@seals.example.invalid");
+  await compose.getByLabel("PUD buyer").check();
+  await compose.getByLabel("Middle management").check();
+  const cc = compose.locator(".trk-recipients dd").nth(1);
+  await expect(cc).toContainText("always@seals.example.invalid");
+  await expect(cc).toContainText("spv@seals.example.invalid");
+  await expect(cc).toContainText("wahyu.bakhtiar@toyota.co.id");
+  await expect(cc).not.toContainText("seal.example.invalid");
+  await compose.getByLabel("Draft subject").fill("Seals only");
+  await compose.getByRole("button", { name: "Send test" }).click();
+  await expect.poll(() => posts.length).toBe(1);
+  const t = posts[0] as { to: string[]; cc: string[]; partIds: string[]; supplierName: string; test: boolean; testTo: string; subject: string; supplierPdf: { base64: string } };
+  expect(t).toMatchObject({ supplierName: "Fixture Seals", to: ["rina@seals.example.invalid"], test: true, testTo: "fixture@example.invalid", subject: "Seals only" });
+  expect(t.partIds).toEqual(trackerFixture.snapshot.rows.slice(2, 4).map(r => r.id).sort());
+  expect(Buffer.from(t.supplierPdf.base64, "base64").subarray(0, 4).toString("latin1")).toBe("%PDF");
+  await expect(compose.getByRole("status").last()).toContainText("handed off to the flow (HTTP 202)");
+  // Switching supplier does not carry the Seals edit or recipients.
+  await compose.getByRole("combobox", { name: "Supplier", exact: true }).selectOption("Fixture Fasteners");
+  await expect(compose.getByLabel("Draft subject")).not.toHaveValue("Seals only");
+  await compose.getByRole("radio", { name: "Outlook draft" }).click();
+  await expect(compose.getByRole("button", { name: "Download Outlook draft" })).toBeDisabled();
+  await compose.getByRole("combobox", { name: "Supplier", exact: true }).selectOption("Fixture Seals");
+  await expect(compose.getByLabel("Draft subject")).toHaveValue("Seals only");
+  const [dl] = await Promise.all([page.waitForEvent("download"), compose.getByRole("button", { name: "Download Outlook draft" }).click()]);
+  expect(dl.suggestedFilename()).toBe("IMDS_Fixture_Seals.eml");
+  expect(posts[1]).toMatchObject({ mode: "draft", supplierName: "Fixture Seals" });
+  await expect(compose.getByRole("radio", { name: "Send to supplier" })).toBeDisabled();
+});
+
+test("WhatsApp blast: Directory numbers, one by one, log never claims delivery", async ({ page, context }, info) => {
+  await serveLegacyFixture(context);
+  const logs: Record<string, unknown>[] = [];
+  await page.route("**/api/imds-master/followups/whatsapp", route => {
+    if (route.request().method() === "POST") { logs.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true, at: "2026-11-29T05:00:00Z" } }); }
+    return route.fulfill({ json: { last: {} } });
+  });
+  await page.addInitScript(() => { (window as unknown as { __opened: string[] }).__opened = []; window.open = ((u: string) => { (window as unknown as { __opened: string[] }).__opened.push(u); return {} as Window; }) as typeof window.open; });
+  await page.goto("/tracker-migration/fixture#followup");
+  await page.getByRole("tab", { name: /WhatsApp blast/ }).click();
+  const wa = page.getByRole("region", { name: "WhatsApp blast" });
+  const table = wa.getByRole("table", { name: "WhatsApp recipients" });
+  await wa.getByLabel("Parts to include").selectOption("notdone");
+  await expect(table.getByRole("row", { name: /Fixture Seals/ })).toContainText("+62 812-0000-1111");
+  await expect(table.getByRole("row", { name: /Fixture Gears/ })).toContainText("fallback");
+  await expect(table.getByRole("row", { name: /Fixture Fasteners/ })).toContainText("No WhatsApp number");
+  await expect(wa.getByRole("button", { name: /^Start/ })).toBeDisabled();
+  await wa.getByLabel(/work contacts who expect IMDS messages/).check();
+  await page.screenshot({ path: info.outputPath("react-whatsapp.png"), fullPage: true });
+  await wa.getByRole("button", { name: /^Start · 2/ }).click();
+  const run = page.getByRole("region", { name: "WhatsApp blast in progress" });
+  await expect(run.getByRole("heading")).toContainText("Fixture Gears");
+  await page.keyboard.press("o");
+  await page.keyboard.press("s");
+  await expect(run.getByRole("heading")).toContainText("Fixture Seals");
+  await page.keyboard.press("k");
+  await expect(run.getByRole("heading")).toContainText("Finished");
+  const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toMatch(/^https:\/\/web\.whatsapp\.com\/send\?phone=6281500003333&text=/);
+  expect(decodeURIComponent(opened[0])).toContain("FIX-102");
+  expect(decodeURIComponent(opened[0])).not.toContain("FIX-201");
+  expect(logs.map(l => [l.status, l.supplierName, l.recipient])).toEqual([["WA_OPENED", "Fixture Gears", "Sari · +62815•••333"], ["WA_SENT", "Fixture Gears", "Sari · +62815•••333"], ["WA_SKIPPED", "Fixture Seals", "Rina · +62812•••111"]]);
 });

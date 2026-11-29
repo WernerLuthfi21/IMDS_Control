@@ -328,6 +328,22 @@ export function TrackerFoundation({ fixture, canEdit = false }: Props) {
               action: "reminder",
             })
           }
+          supplierPdf={async (name) => {
+            // The same drawing as the Supplier PDF button; the server attaches these bytes unchanged.
+            const { trackerPdf } = await import("@/lib/tracker/pdf-export");
+            const { pdfToBase64 } = await import("./tracker-composer");
+            const { doc, name: filename } = trackerPdf(
+              {
+                models,
+                due: master.dueDates,
+                refreshedAt: master.snapshot!.refreshedAt,
+                contacts: master.snapshot!.contacts,
+                fixture: Boolean(fixture),
+              },
+              name,
+            );
+            return { name: filename, base64: pdfToBase64(doc.output("arraybuffer")) };
+          }}
         />
       )}
       {readyToReadHash && view === "history" && !isUnavailable && (

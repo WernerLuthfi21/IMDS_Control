@@ -84,3 +84,11 @@ describe("messages and links", () => {
     expect(WA.daysSince("", 0)).toBeNull();
   });
 });
+
+describe("React and legacy share one WhatsApp core", () => {
+  it("the typed module is the same code as the injected script", async () => {
+    const { WA: typed } = await import("@/lib/followup/whatsapp-core");
+    expect(typed.normPhone("0812-3456-7890")).toBe(WA.normPhone("0812-3456-7890"));
+    expect(typed.TEMPLATES.map((t) => t.id)).toEqual(["id-followup", "en-followup", "id-short"]);
+  });
+});

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-29 · Tracker migration (PR #92)
+
+- React supplier drawer: status by hand, Actions menu, bulk bar, supplier due dates with Apply to all, Supplier PDF, Export Excel (legacy sheet layout), Add part numbers.
+- React Follow-up: native e-mail composer (Directory recipients, CC roles, buyer, files, Test / Outlook draft / Send through the existing contract) and WhatsApp blast sharing `private/whatsapp-core.js` with the legacy page.
+- Parity register in docs/TRACKER-MIGRATION-FOUNDATION.md. The canonical route is unchanged.
+
 ## 2026-11-29
 
 ### Part status by hand and WhatsApp blast (Tracker)
