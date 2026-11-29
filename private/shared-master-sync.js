@@ -50,6 +50,7 @@
         targetDate: target,
         statusRaw: statusRaw,
         status: status,
+        statusManual: Array.isArray(source.manual_overrides) && source.manual_overrides.indexOf("imds_status") >= 0,
         mdSystemStatus: clean(source.status_update),
         mdSystemIdVersion: clean(source.md_id_version),
         mdSystemLastChanged: clean(source.md_status_update_date),
@@ -718,11 +719,304 @@
       function () { toast("Outlook could not be opened from here. Copy the message from the preview instead.", "err"); });
   }
 
+  /* ---------------- Follow-up › WhatsApp blast ----------------
+     Free and within WhatsApp's rules: one prefilled chat per recipient, opened in WhatsApp; a person presses Send.
+     The shared log (/api/imds-master/followups/whatsapp) records "chat opened" and "sent by hand" — never "delivered". */
+  var WA_KEY = "imds-wa-blast";
+  function initWaPanel(follow, after) {
+    if (!document.getElementById("wa-css")) {
+    var st = document.createElement("style"); st.id = "wa-css";
+    st.textContent = ".wa-ph{margin:2px 0 4px;font-family:var(--f-mono,monospace);font-size:11px;overflow-wrap:anywhere}.wa-top{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start;margin-bottom:6px}.wa-top p{max-width:72ch}" +
+      ".wa-split{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:16px;align-items:start}.wa-set .field{display:block;margin:6px 0}.wa-set .field span{display:block;font-size:12px;font-weight:600;margin-bottom:4px}.wa-set select,.wa-set textarea,.wa-set input[type=url]{width:100%}.wa-set textarea{font:inherit;font-size:13px;line-height:1.4}" +
+      ".wa-tbl{max-height:min(46vh,420px);overflow:auto}.wa-tbl td{vertical-align:top}.wa-tbl tr.wa-cur td{background:var(--lilac)}.wa-name{font-weight:700;text-align:left;overflow-wrap:anywhere}.wa-tbl small{display:block}.wa-to{display:block;white-space:nowrap}.wa-to.land{color:var(--muted)}#wa-q{min-height:32px;padding:0 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--surface);color:var(--ink);flex:1;min-width:140px}" +
+      ".wa-prev{margin-top:12px}.wa-prev-h{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin-bottom:6px}.wa-msg{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:var(--surface)}.wa-msg-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;font-size:13px;margin-bottom:6px}" +
+      ".wa-bubble,.wa-bubble-ed{display:block;width:100%;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;line-height:1.45;padding:10px 12px;border-radius:12px 12px 12px 4px;border:1px solid var(--ok-soft);background:var(--ok-soft);color:var(--ink);max-height:300px;overflow:auto}.wa-bubble-ed{resize:vertical}" +
+      ".wa-dock{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}.wa-consent{flex:1 1 320px;font-size:13px}" +
+      ".wa-run{margin-top:12px;border:2px solid var(--violet);border-radius:14px;padding:14px;background:var(--surface)}.wa-run-h{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin-bottom:8px}.wa-run .spacer{flex:1}.wa-run kbd{font:700 11px var(--f-mono,monospace);padding:0 5px;border-radius:4px;border:1px solid currentColor;opacity:.75;margin-right:4px}" +
+      "@media (max-width:900px){.wa-split{grid-template-columns:1fr}.wa-tbl{max-height:none}}";
+    document.head.appendChild(st);
+    }
+    var box = document.createElement("section");
+    box.className = "panel wa-panel"; box.id = "shared-wa-panel"; box.hidden = true;
+    box.innerHTML =
+      '<div class="wa-top"><div><h2 class="au-h2">WhatsApp blast</h2><p class="muted small" style="margin:4px 0 0">Free: each message opens in WhatsApp with the text filled in, and you press <b>Send</b> there. No paid API, no robot on your number. Messages go one by one, so a supplier only ever sees its own parts.</p></div>' +
+      '<div class="seg" role="group" aria-label="WhatsApp message type"><button type="button" class="seg-btn on" data-wkind="supplier" aria-pressed="true">Per supplier</button><button type="button" class="seg-btn" data-wkind="community" aria-pressed="false">Community message</button></div></div>' +
+      '<div id="wa-sup">' +
+      '<div class="wa-split"><div class="wa-set">' +
+      '<div class="mh"><i>1</i>Which parts</div>' +
+      '<label class="field"><span>Parts to include</span><select id="wa-scope"><option value="open">Not submitted yet or rejected</option><option value="notdone">Everything not accepted yet (includes working)</option><option value="pastdue">Past due only</option></select></label>' +
+      '<div class="fu-chips" id="wa-models" role="group" aria-label="Models"></div>' +
+      '<div class="mh"><i>2</i>Who gets it</div>' +
+      '<label class="field"><span>Recipients per supplier</span><select id="wa-who"><option value="first">First IMDS PIC with a mobile number</option><option value="all">Every IMDS PIC with a mobile number</option></select></label>' +
+      '<label class="inline-check"><input type="checkbox" id="wa-fb" checked> No PIC number → marketing staff / supervisor</label>' +
+      '<label class="field"><span>Skip suppliers messaged on WhatsApp in the last</span><select id="wa-gap"><option value="0">— do not skip —</option><option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option></select></label>' +
+      '<div class="mh"><i>3</i>Message</div>' +
+      '<label class="field"><span>Template</span><select id="wa-tpl"></select></label>' +
+      '<label class="field"><span>Sender name in the message</span><select id="wa-sender"></select></label>' +
+      '<label class="field"><span>Text</span><textarea id="wa-body" rows="9" spellcheck="true" aria-describedby="wa-ph"></textarea></label><p class="muted small wa-ph" id="wa-ph">Placeholders: {name} {supplier} {count} {partlist} {deadline} {models} {sender} {greeting}</p>' +
+      '<div class="fu-bar" style="margin:6px 0"><button type="button" class="btn btn-ghost btn-sm" id="wa-save-tpl">Save as my template</button><button type="button" class="btn btn-ghost btn-sm" id="wa-reset-tpl">Reset text</button><label class="inline-check small"><input type="checkbox" id="wa-list" checked> List part numbers</label></div>' +
+      '<div class="mh"><i>4</i>Open in</div>' +
+      '<div class="fu-chips" role="group" aria-label="Open in" id="wa-where"><button type="button" class="fu-chip" data-where="web" aria-pressed="true">WhatsApp Web</button><button type="button" class="fu-chip" data-where="app" aria-pressed="false">WhatsApp app</button><button type="button" class="fu-chip" data-where="link" aria-pressed="false">wa.me link (phone)</button></div>' +
+      '<p class="muted small" id="wa-where-hint" style="margin:4px 0 0"></p>' +
+      '</div><div class="wa-list">' +
+      '<div class="fu-bar fu-tools" style="margin-top:0"><label class="inline-check"><input type="checkbox" id="wa-all"> Select all ready</label><input type="search" id="wa-q" placeholder="Filter suppliers…" aria-label="Filter suppliers" autocomplete="off"><span class="muted small" id="wa-count" role="status"></span></div>' +
+      '<div class="table-wrap wa-tbl"><table class="tbl compact"><thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Supplier</th><th scope="col">Parts</th><th scope="col">WhatsApp to</th><th scope="col">Last WhatsApp</th></tr></thead><tbody id="wa-rows"></tbody></table></div>' +
+      '<div class="wa-prev" id="wa-prev" aria-live="polite"></div>' +
+      '</div></div>' +
+      '<div class="fu-dock wa-dock"><label class="inline-check wa-consent"><input type="checkbox" id="wa-ok"> These are work contacts who expect IMDS messages, and the text holds nothing confidential.</label><div class="fu-dock-text"><b id="wa-sum-t"></b><span class="muted small" id="wa-sum"></span></div><button type="button" class="btn btn-primary" id="wa-start" disabled>Start</button></div>' +
+      '<div class="wa-run" id="wa-run" hidden role="region" aria-label="WhatsApp blast in progress"></div>' +
+      '</div>' +
+      '<div id="wa-com" hidden>' +
+      '<div class="wa-split"><div class="wa-set">' +
+      '<label class="field"><span>Parts to count</span><select id="wc-scope"><option value="open">Not submitted yet or rejected</option><option value="notdone">Everything not accepted yet</option></select></label>' +
+      '<label class="inline-check"><input type="checkbox" id="wc-names"> Name the suppliers and their part counts</label><p class="muted small" id="wc-warn" style="margin:2px 0 8px">Off: everyone in the group sees only totals.</p>' +
+      '<label class="field"><span>Community or group invite link (optional)</span><input type="url" id="wc-link" placeholder="https://chat.whatsapp.com/…" autocomplete="off" spellcheck="false"></label>' +
+      '<label class="field"><span>Text</span><textarea id="wc-body" rows="8" aria-describedby="wc-ph"></textarea></label><p class="muted small wa-ph" id="wc-ph">Placeholders: {parts} {suppliers} {deadlines} {supplierlist} {sender} {greeting}</p>' +
+      '<div class="fu-bar" style="margin:6px 0"><button type="button" class="btn btn-ghost btn-sm" id="wc-reset">Reset text</button></div>' +
+      '</div><div class="wa-list"><h3 style="margin:0 0 6px;font-size:14px">Preview</h3><div class="wa-bubble" id="wc-prev"></div>' +
+      '<div class="fu-bar"><button type="button" class="btn btn-primary" id="wc-copy">Copy message</button><button type="button" class="btn btn-secondary" id="wc-open">Copy and open WhatsApp</button><span class="muted small" id="wc-msg" role="status"></span></div>' +
+      '<p class="muted small">WhatsApp does not let a link fill in text for a group, so the message is copied first: paste it in the community chat and press Send.</p></div></div></div>';
+    after.insertAdjacentElement("afterend", box);
+    var $ = function (id) { return box.querySelector("#" + id); };
+    var saved = {}; try { saved = JSON.parse(lsGet(WA_KEY) || "{}"); } catch (e) { saved = {}; }
+    var S = { kind: "supplier", scope: saved.scope || "open", models: [], who: saved.who || "first", fb: saved.fb !== false, gap: saved.gap != null ? String(saved.gap) : "3", tpl: saved.tpl || "id-followup", my: Array.isArray(saved.my) ? saved.my : [], body: null, edits: {}, where: saved.where || "web", list: saved.list !== false, sel: {}, open: "", q: "", last: {}, run: null, com: { scope: "open", names: false, link: saved.comLink || "", body: null } };
+    var sender = saved.sender && SENDERS[saved.sender] ? saved.sender : (Object.keys(SENDERS)[0] || "");
+    function persist() { lsSet(WA_KEY, JSON.stringify({ scope: S.scope, who: S.who, fb: S.fb, gap: S.gap, tpl: S.tpl, my: S.my, where: S.where, list: S.list, sender: sender, comLink: S.com.link })); }
+    function templates() { return WA_CORE.TEMPLATES.concat(S.my); }
+    function tplBody() { var t = templates().filter(function (x) { return x.id === S.tpl; })[0] || WA_CORE.TEMPLATES[0]; return t.body; }
+    function text() { return S.body != null ? S.body : tplBody(); }
+
+    function parts() {
+      return visibleRecords().filter(function (r) {
+        var ok = S.scope === "pastdue" ? (OPEN(r.status) || r.status === "process") && r.pastDue : (OPEN(r.status) || (S.scope === "notdone" && r.status === "process"));
+        return ok && (!S.models.length || S.models.indexOf(r.model) >= 0);
+      });
+    }
+    function deadlineOf(list) {
+      var best = null;
+      list.forEach(function (r) { var d = r.targetDate || (M.get(r.model).deadlineISO ? isoToDate(M.get(r.model).deadlineISO) : null); if (d && (!best || d < best)) best = d; });
+      return best ? datePretty(best) : "the agreed date";
+    }
+    function ctxFor(g, rec) {
+      var now = new Date();
+      return { name: rec && rec.name ? rec.name : "", supplier: g.name, code: g.code || "-", count: g.parts.length, partlist: S.list ? WA_CORE.partList(g.parts.map(function (r) { return { partNo: r.partNo, partName: r.partName, model: M.label(r.model), targetDate: r.targetDate, status: r.status, pastDue: r.pastDue }; }), 25, datePretty) : "(lihat e-mail kami / see our e-mail)", deadline: deadlineOf(g.parts), models: g.models.join(", "), sender: sender, greeting: WA_CORE.greeting(now), greeting_en: WA_CORE.greetingEn(now) };
+    }
+    function tidy(t) { return t.replace(/[ \t]+([,.])/g, "$1").replace(/ {2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim(); }
+    function messageFor(g, rec) { var key = g.name + "|" + (rec ? rec.phone : ""); return S.edits[key] != null ? S.edits[key] : tidy(WA_CORE.fill(text(), ctxFor(g, rec))); }
+    function groups() {
+      var by = new Map();
+      parts().forEach(function (r) { if (!by.has(r.company)) by.set(r.company, []); by.get(r.company).push(r); });
+      var out = [];
+      by.forEach(function (list, company) {
+        list.sort(function (a, b) { return ((a.targetDate && a.targetDate.getTime()) || Infinity) - ((b.targetDate && b.targetDate.getTime()) || Infinity) || String(a.partNo).localeCompare(String(b.partNo)); });
+        var d = dirFor(company), all = WA_CORE.recipients(d && d.entry, { fallbackMid: S.fb }), to = WA_CORE.pick(all, S.who);
+        var last = S.last[company], days = last ? WA_CORE.daysSince(last.sentAt || last.at) : null;
+        out.push({ name: company, code: list[0].vendorCode || "", parts: list, all: all, to: to, dirKey: d ? d.key : null, last: last, days: days, recent: days != null && Number(S.gap) > 0 && days < Number(S.gap),
+          models: Array.from(new Set(list.map(function (r) { return M.label(r.model); }))) });
+      });
+      out.sort(function (a, b) { return (b.to.length ? 1 : 0) - (a.to.length ? 1 : 0) || b.parts.length - a.parts.length || a.name.localeCompare(b.name); });
+      return out;
+    }
+    var G = [];
+    function sel(g) { return S.sel[g.name] != null ? S.sel[g.name] : (g.to.length > 0 && !g.recent); }
+    function lastLabel(g) {
+      if (!g.last) return '<span class="muted">—</span>';
+      var d = WA_CORE.daysSince(g.last.sentAt || g.last.at), when = d === 0 ? "today" : d === 1 ? "yesterday" : d + " days ago";
+      return (g.last.sentAt ? "Sent " : g.last.status === "WA_SKIPPED" ? "Skipped " : "Opened ") + when + (g.recent ? ' <span class="fu-tagx mid">recent</span>' : "");
+    }
+    function draw() {
+      if (S.kind !== "supplier") return;
+      var keys = M.keys().filter(function (k) { return M.isVisible(k); });
+      $("wa-models").innerHTML = '<button type="button" class="fu-chip" data-wm="" aria-pressed="' + (!S.models.length) + '">All models</button>' + keys.map(function (k) { return '<button type="button" class="fu-chip" data-wm="' + esc(k) + '" aria-pressed="' + (S.models.indexOf(k) >= 0) + '">' + esc(M.label(k)) + "</button>"; }).join("");
+      $("wa-scope").value = S.scope; $("wa-who").value = S.who; $("wa-fb").checked = S.fb; $("wa-gap").value = S.gap; $("wa-list").checked = S.list;
+      $("wa-tpl").innerHTML = templates().map(function (t) { return '<option value="' + esc(t.id) + '">' + esc(t.name) + "</option>"; }).join("");
+      $("wa-tpl").value = S.tpl;
+      $("wa-sender").innerHTML = Object.keys(SENDERS).map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + "</option>"; }).join("");
+      $("wa-sender").value = sender;
+      if (document.activeElement !== $("wa-body")) $("wa-body").value = text();
+      Array.prototype.forEach.call(box.querySelectorAll("[data-where]"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-where") === S.where)); });
+      $("wa-where-hint").textContent = S.where === "web" ? "Opens web.whatsapp.com in one tab that is reused for every message. Sign in there once with the QR code." : S.where === "app" ? "Opens the WhatsApp app on this computer (WhatsApp Desktop must be installed)." : "Opens wa.me — works on a phone or when WhatsApp Web is blocked.";
+      G = groups();
+      var q = S.q.trim().toLowerCase(), shown = G.filter(function (g) { return !q || g.name.toLowerCase().indexOf(q) >= 0 || String(g.code).toLowerCase().indexOf(q) >= 0; });
+      if (!S.open || !G.some(function (g) { return g.name === S.open; })) S.open = (shown.filter(function (g) { return g.to.length; })[0] || shown[0] || {}).name || "";
+      $("wa-rows").innerHTML = shown.length ? shown.map(function (g) {
+        var on = sel(g), cur = g.name === S.open;
+        var who = g.to.length ? g.to.map(function (r) { return '<span class="wa-to' + (r.mobile ? "" : " land") + '">' + esc(r.name || r.role) + ' <span class="mono">' + esc(WA_CORE.pretty(r.phone)) + "</span>" + (r.group === "mid" ? ' <span class="fu-tagx mid">fallback</span>' : "") + (r.mobile ? "" : ' <span class="fu-tagx mid">landline?</span>') + "</span>"; }).join("") + (g.all.length > g.to.length ? ' <span class="fu-more">+' + (g.all.length - g.to.length) + "</span>" : "")
+          : '<span class="t-bad">No WhatsApp number</span> <button type="button" class="link-btn" data-wa-dir="' + esc(g.name) + '">Add in Directory</button>';
+        return '<tr class="' + (cur ? "wa-cur" : "") + '" data-wa-row="' + esc(g.name) + '"><td><input type="checkbox" data-wa-pick="' + esc(g.name) + '" ' + (on ? "checked" : "") + (g.to.length ? "" : " disabled") + ' aria-label="Include ' + esc(g.name) + '"></td>' +
+          '<td><button type="button" class="link-btn wa-name" data-wa-open="' + esc(g.name) + '" aria-pressed="' + cur + '">' + esc(g.name) + '</button><small class="muted">' + esc(g.code || "") + (g.models.length ? " · " + esc(g.models.join(", ")) : "") + "</small></td>" +
+          "<td>" + g.parts.length + (g.parts.some(function (r) { return r.status === "rejected"; }) ? ' <span class="fu-tagx">rejected</span>' : "") + "</td><td>" + who + "</td><td>" + lastLabel(g) + "</td></tr>";
+      }).join("") : '<tr><td colspan="5"><div class="au-empty"><b>No supplier has parts in this scope.</b><span class="muted small">Change the parts or models on the left.</span></div></td></tr>';
+      var ready = G.filter(function (g) { return g.to.length; }), picked = ready.filter(sel), msgs = picked.reduce(function (n, g) { return n + g.to.length; }, 0);
+      $("wa-all").checked = ready.length > 0 && picked.length === ready.length; $("wa-all").indeterminate = picked.length > 0 && picked.length < ready.length;
+      var none = G.length - ready.length, rec = G.filter(function (g) { return g.recent && g.to.length; }).length;
+      $("wa-count").textContent = G.length + " supplier(s) · " + ready.length + " with a number" + (none ? " · " + none + " without" : "") + (rec ? " · " + rec + " messaged recently (not selected)" : "");
+      $("wa-sum-t").textContent = msgs ? msgs + " WhatsApp message" + (msgs === 1 ? "" : "s") + " to " + picked.length + " supplier" + (picked.length === 1 ? "" : "s") : "Select suppliers";
+      $("wa-sum").textContent = msgs ? "You open each chat and press Send. About " + Math.max(1, Math.round(msgs * 15 / 60)) + " min." : "";
+      $("wa-start").disabled = !msgs || !$("wa-ok").checked || !!S.run;
+      $("wa-start").textContent = msgs ? "Start · " + msgs : "Start";
+      drawPreview();
+    }
+    function drawPreview() {
+      var g = G.filter(function (x) { return x.name === S.open; })[0], p = $("wa-prev");
+      if (!g) { p.innerHTML = ""; return; }
+      var recs = g.to.length ? g.to : [null];
+      p.innerHTML = '<div class="wa-prev-h"><b>' + esc(g.name) + '</b><span class="muted small">' + g.parts.length + " part(s) · " + (g.to.length ? g.to.length + " recipient(s)" : "no WhatsApp number") + "</span></div>" +
+        recs.map(function (r) {
+          var key = g.name + "|" + (r ? r.phone : ""), edited = S.edits[key] != null, msg = messageFor(g, r);
+          return '<div class="wa-msg"><div class="wa-msg-h"><span>' + (r ? esc((r.name ? r.name + " · " : "") + r.role) + ' <span class="mono">' + esc(WA_CORE.pretty(r.phone)) + "</span>" : '<span class="muted">Preview without a recipient</span>') + '</span><span class="muted small">' + msg.length + " chars" + (msg.length > WA_CORE.MAX_TEXT ? ' · <b class="t-bad">too long, will be cut</b>' : "") + (edited ? ' · edited <button type="button" class="link-btn" data-wa-unedit="' + esc(key) + '">Undo edit</button>' : "") + "</span></div>" +
+            '<textarea class="wa-bubble-ed" rows="8" data-wa-edit="' + esc(key) + '" aria-label="Message to ' + esc(r ? r.name || r.role : g.name) + '">' + esc(msg) + "</textarea>" +
+            (r ? '<div class="fu-bar" style="margin:6px 0 0"><button type="button" class="btn btn-secondary btn-sm" data-wa-one="' + esc(key) + '">Open this one in WhatsApp</button><button type="button" class="btn btn-ghost btn-sm" data-wa-copy="' + esc(key) + '">Copy</button></div>' : "") + "</div>";
+        }).join("");
+    }
+    function find(key) { var i = key.lastIndexOf("|"), name = key.slice(0, i), phone = key.slice(i + 1), g = G.filter(function (x) { return x.name === name; })[0]; return g ? { g: g, r: g.to.filter(function (r) { return r.phone === phone; })[0] || null } : null; }
+    function openChat(phone, msg) {
+      var url = WA_CORE.link(phone, msg, S.where);
+      if (S.where === "app") { var a = document.createElement("a"); a.href = url; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); return true; }
+      var w = window.open(url, "imds-whatsapp");
+      if (!w) { toast("The browser blocked the WhatsApp tab. Allow pop-ups for this site, or use Copy.", "err"); return false; }
+      return true;
+    }
+    function log(g, r, status, msg) {
+      return api("/api/imds-master/followups/whatsapp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: status, supplierName: g.name, supplierCode: g.code, recipient: (r && r.name ? r.name + " · " : "") + (r ? WA_CORE.mask(r.phone) : ""), partCount: g.parts.length, message: msg }) })
+        .then(function (j) { S.last[g.name] = { at: j.at, status: status, sentAt: status === "WA_SENT" ? j.at : (S.last[g.name] || {}).sentAt }; return true; })
+        .catch(function (e) { toast("Saved in this browser only — the shared WhatsApp log could not be written: " + e.message, "info"); return false; });
+    }
+    function copy(t) { return navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(t) : Promise.reject(new Error("Clipboard unavailable")); }
+
+    /* ---- the run: one card, one recipient at a time ---- */
+    function startRun() {
+      var queue = [];
+      G.filter(function (g) { return g.to.length && sel(g); }).forEach(function (g) { g.to.forEach(function (r) { queue.push({ g: g, r: r, msg: messageFor(g, r), state: "todo" }); }); });
+      if (!queue.length) return;
+      S.run = { q: queue, i: 0 };
+      $("wa-run").hidden = false; drawRun(); draw();
+      $("wa-run").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    function drawRun() {
+      var R = S.run, el = $("wa-run"); if (!R) { el.hidden = true; el.innerHTML = ""; return; }
+      var done = R.q.filter(function (x) { return x.state === "sent"; }).length, skipped = R.q.filter(function (x) { return x.state === "skipped"; }).length;
+      var cur = R.q[R.i];
+      var bar = '<div class="fu-progrow"><div class="fu-prog" aria-hidden="true"><i style="width:' + Math.round(100 * (done + skipped) / R.q.length) + '%"></i></div><span class="small">' + done + " sent · " + skipped + " skipped · " + (R.q.length - done - skipped) + " to go</span></div>";
+      if (!cur) {
+        el.innerHTML = '<div class="wa-run-h"><b>Finished</b><span class="muted small">' + done + " confirmed as sent, " + skipped + " skipped. WhatsApp shows the ticks; the Tracker only records what you confirmed.</span></div>" + bar +
+          '<div class="fu-bar"><button type="button" class="btn btn-primary btn-sm" data-wr="close">Done</button><button type="button" class="btn btn-ghost btn-sm" data-wr="csv">Download the list (CSV)</button></div>';
+        var b = el.querySelector('[data-wr="close"]'); if (b) b.focus(); return;
+      }
+      el.innerHTML = '<div class="wa-run-h"><b>' + (R.i + 1) + " / " + R.q.length + " · " + esc(cur.g.name) + '</b><span class="muted small">' + esc((cur.r.name ? cur.r.name + " · " : "") + cur.r.role) + ' · <span class="mono">' + esc(WA_CORE.pretty(cur.r.phone)) + "</span> · " + cur.g.parts.length + " part(s)</span></div>" + bar +
+        '<div class="wa-bubble">' + esc(cur.msg) + "</div>" +
+        '<div class="fu-bar"><button type="button" class="btn btn-primary" data-wr="open"><kbd>O</kbd> ' + (cur.state === "opened" ? "Open again" : "Open in WhatsApp") + '</button><button type="button" class="btn btn-secondary" data-wr="sent"' + (cur.state === "opened" ? "" : ' title="Open the chat first"') + '><kbd>S</kbd> I pressed Send → next</button><button type="button" class="btn btn-ghost" data-wr="skip"><kbd>K</kbd> Skip</button><button type="button" class="btn btn-ghost" data-wr="copy">Copy text</button><span class="spacer"></span>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-wr="prev"' + (R.i ? "" : " disabled") + '>← Back</button><button type="button" class="btn btn-ghost btn-sm" data-wr="stop">Stop</button></div>' +
+        '<p class="muted small" style="margin:0">' + (cur.state === "opened" ? "Chat opened. Press Send in WhatsApp, come back here and press <b>S</b>." : "Press <b>O</b>: WhatsApp opens with this text. Check it, press Send there, then come back.") + "</p>";
+      var f = el.querySelector(cur.state === "opened" ? '[data-wr="sent"]' : '[data-wr="open"]'); if (f) f.focus();
+    }
+    function runAct(a) {
+      var R = S.run; if (!R) return; var cur = R.q[R.i];
+      if (a === "close") { S.run = null; drawRun(); draw(); $("wa-start").focus(); return; }
+      if (a === "csv") { csv(R.q); return; }
+      if (a === "stop") { var left = R.q.filter(function (x) { return x.state !== "sent" && x.state !== "skipped"; }).length; S.run = null; drawRun(); draw(); toast("Stopped. " + left + " message(s) not opened.", "info"); return; }
+      if (a === "prev") { R.i = Math.max(0, R.i - 1); drawRun(); return; }
+      if (!cur) return;
+      if (a === "open") { if (openChat(cur.r.phone, cur.msg)) { if (cur.state !== "opened") log(cur.g, cur.r, "WA_OPENED", cur.msg); cur.state = "opened"; } drawRun(); return; }
+      if (a === "copy") { copy(cur.msg).then(function () { toast("Copied. Paste it in the chat with " + WA_CORE.pretty(cur.r.phone) + ".", "ok"); }, function () { toast("Clipboard unavailable — select the text and copy it.", "err"); }); return; }
+      if (a === "sent") { cur.state = "sent"; log(cur.g, cur.r, "WA_SENT", cur.msg); S.sel[cur.g.name] = false; R.i++; drawRun(); return; }
+      if (a === "skip") { cur.state = "skipped"; log(cur.g, cur.r, "WA_SKIPPED", ""); R.i++; drawRun(); }
+    }
+    function csv(q) {
+      var rows = [["Supplier", "Vendor code", "Recipient", "Role", "Number", "Parts", "Result"]].concat(q.map(function (x) { return [x.g.name, x.g.code, x.r.name, x.r.role, "+" + x.r.phone, x.g.parts.length, x.state === "sent" ? "Sent by hand" : x.state === "skipped" ? "Skipped" : x.state === "opened" ? "Opened, not confirmed" : "Not opened"]; }));
+      var t = rows.map(function (r) { return r.map(function (c) { c = String(c == null ? "" : c); return /[",\n;]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; }).join(","); }).join("\r\n");
+      var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + t], { type: "text/csv" })); a.download = "IMDS_WhatsApp_" + new Date().toISOString().slice(0, 10) + ".csv"; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    }
+
+    /* ---- community message ---- */
+    function drawCom() {
+      var C = S.com, list = visibleRecords().filter(function (r) { return OPEN(r.status) || (C.scope === "notdone" && r.status === "process"); });
+      var by = new Map(); list.forEach(function (r) { by.set(r.company, (by.get(r.company) || 0) + 1); });
+      var models = Array.from(new Set(list.map(function (r) { return r.model; }))).sort(function (a, b) { return M.get(a).sortOrder - M.get(b).sortOrder; });
+      var dl = models.map(function (m) { return "- " + maskProj(M.label(m)) + ": batas " + (M.get(m).deadlineISO ? datePretty(isoToDate(M.get(m).deadlineISO)) : "sesuai e-mail"); }).join("\n");
+      var names = Array.from(by.entries()).sort(function (a, b) { return b[1] - a[1] || a[0].localeCompare(b[0]); }).map(function (e, i) { return (i + 1) + ". " + e[0] + " — " + e[1] + " part"; }).join("\n");
+      var body = C.body != null ? C.body : WA_CORE.COMMUNITY + (C.names ? "\n\nSupplier yang masih outstanding:\n{supplierlist}" : "");
+      if (document.activeElement !== $("wc-body")) $("wc-body").value = body;
+      $("wc-scope").value = C.scope; $("wc-names").checked = C.names; if (document.activeElement !== $("wc-link")) $("wc-link").value = C.link;
+      $("wc-warn").innerHTML = C.names ? '<b class="t-bad">Every member of the group sees every supplier’s name and count.</b> Use only in a group of TMMIN people.' : "Off: everyone in the group sees only totals.";
+      var now = new Date();
+      S.com.text = tidy(WA_CORE.fill(body, { parts: list.length, suppliers: by.size, deadlines: dl, supplierlist: C.names ? names : "", sender: sender, greeting: WA_CORE.greeting(now), greeting_en: WA_CORE.greetingEn(now) }));
+      $("wc-prev").textContent = S.com.text;
+    }
+
+    function setKind(k) {
+      S.kind = k;
+      Array.prototype.forEach.call(box.querySelectorAll("[data-wkind]"), function (b) { var on = b.getAttribute("data-wkind") === k; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+      $("wa-sup").hidden = k !== "supplier"; $("wa-com").hidden = k !== "community";
+      if (k === "supplier") draw(); else drawCom();
+    }
+    box.addEventListener("click", function (e) {
+      var t = e.target.closest ? e.target.closest("button,[data-wa-row]") : null; if (!t) return;
+      var v;
+      if ((v = t.getAttribute("data-wkind"))) { setKind(v); return; }
+      if (t.hasAttribute("data-wm")) { v = t.getAttribute("data-wm"); if (!v) S.models = []; else { var i = S.models.indexOf(v); if (i >= 0) S.models.splice(i, 1); else S.models.push(v); } draw(); return; }
+      if ((v = t.getAttribute("data-where"))) { S.where = v; persist(); draw(); return; }
+      if ((v = t.getAttribute("data-wa-open"))) { S.open = v; draw(); var ta = box.querySelector(".wa-bubble-ed"); if (ta && window.matchMedia("(max-width:900px)").matches) ta.scrollIntoView({ behavior: "smooth", block: "nearest" }); return; }
+      if ((v = t.getAttribute("data-wa-dir"))) { var d = dirFor(v), key = d ? d.key : createEntryFor(v); DIR_STATE.tab = "suppliers"; DIR_STATE.sel = key; go("directory"); return; }
+      if ((v = t.getAttribute("data-wa-unedit"))) { delete S.edits[v]; drawPreview(); return; }
+      if ((v = t.getAttribute("data-wa-one"))) { var f = find(v); if (f && f.r) { var m = messageFor(f.g, f.r); if (openChat(f.r.phone, m)) log(f.g, f.r, "WA_OPENED", m); } return; }
+      if ((v = t.getAttribute("data-wa-copy"))) { var f2 = find(v); if (f2) copy(messageFor(f2.g, f2.r)).then(function () { toast("Message copied.", "ok"); }, function () { toast("Clipboard unavailable.", "err"); }); return; }
+      if ((v = t.getAttribute("data-wr"))) { runAct(v); return; }
+      if (t.id === "wa-start") { startRun(); return; }
+      if (t.id === "wa-save-tpl") { var name = window.prompt("Name for this template", "My WhatsApp template"); if (!name) return; var id = "my-" + Date.now().toString(36); S.my.push({ id: id, name: name.slice(0, 60), body: $("wa-body").value.slice(0, 3000) }); S.tpl = id; S.body = null; persist(); draw(); toast("Template saved in this browser.", "ok"); return; }
+      if (t.id === "wa-reset-tpl") { S.body = null; draw(); return; }
+      if (t.id === "wc-reset") { S.com.body = null; drawCom(); return; }
+      if (t.id === "wc-copy" || t.id === "wc-open") {
+        var openIt = t.id === "wc-open";
+        copy(S.com.text).then(function () {
+          $("wc-msg").textContent = "Copied. Paste it in the community chat and press Send.";
+          if (openIt) { var w = window.open(/^https:\/\/chat\.whatsapp\.com\//i.test(S.com.link) ? S.com.link : "https://wa.me/?text=" + encodeURIComponent(WA_CORE.clip(S.com.text)), "imds-whatsapp"); if (!w) toast("The browser blocked the WhatsApp tab. Allow pop-ups for this site.", "err"); }
+        }, function () { $("wc-msg").textContent = "Clipboard unavailable — select the preview text and copy it."; });
+        return;
+      }
+      var row = t.getAttribute("data-wa-row"); if (row && !e.target.closest("input,button,a")) { S.open = row; draw(); }
+    });
+    box.addEventListener("change", function (e) {
+      var t = e.target, v;
+      if ((v = t.getAttribute("data-wa-pick"))) { S.sel[v] = t.checked; draw(); return; }
+      switch (t.id) {
+        case "wa-scope": S.scope = t.value; break;
+        case "wa-who": S.who = t.value; break;
+        case "wa-fb": S.fb = t.checked; break;
+        case "wa-gap": S.gap = t.value; S.sel = {}; break;
+        case "wa-list": S.list = t.checked; break;
+        case "wa-tpl": S.tpl = t.value; S.body = null; break;
+        case "wa-sender": sender = t.value; break;
+        case "wa-all": G.filter(function (g) { return g.to.length; }).forEach(function (g) { S.sel[g.name] = t.checked; }); break;
+        case "wa-ok": break;
+        case "wc-scope": S.com.scope = t.value; drawCom(); return;
+        case "wc-names": S.com.names = t.checked; S.com.body = null; drawCom(); return;
+        case "wc-link": S.com.link = t.value.trim(); persist(); drawCom(); return;
+        default: return;
+      }
+      persist(); draw();
+    });
+    box.addEventListener("input", function (e) {
+      var t = e.target, v;
+      if (t.id === "wa-body") { S.body = t.value; clearTimeout(S.tb); S.tb = setTimeout(function () { draw(); }, 250); return; }
+      if (t.id === "wa-q") { S.q = t.value; draw(); return; }
+      if (t.id === "wc-body") { S.com.body = t.value; drawCom(); return; }
+      if ((v = t.getAttribute("data-wa-edit"))) { S.edits[v] = t.value; }
+    });
+    box.addEventListener("keydown", function (e) {
+      if (!S.run || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "")) return;
+      var k = e.key.toLowerCase(), map = { o: "open", s: "sent", k: "skip" };
+      if (map[k]) { e.preventDefault(); runAct(map[k]); }
+    });
+    api("/api/imds-master/followups/whatsapp").then(function (j) { S.last = j.last || {}; if (!box.hidden) draw(); }).catch(function () { /* the list still works; recent messages are not marked */ });
+    return { open: function () { if (S.kind === "supplier") draw(); else drawCom(); } };
+  }
+
   function initFollowupCenter(follow) {
     injectFollowCss();
     var head = follow.querySelector("header.view-head");
     var actions = head && head.querySelector(".view-actions");
-    if (actions) actions.innerHTML = '<div class="seg" role="group" aria-label="Follow-up view"><button type="button" class="seg-btn on" data-fmode="queues" aria-pressed="true">Needs follow-up</button><button type="button" class="seg-btn" data-fmode="email" aria-pressed="false">Compose email</button><button type="button" class="seg-btn" data-fmode="auto" aria-pressed="false">Automatic</button><button type="button" class="seg-btn" data-fmode="templates" aria-pressed="false">Templates &amp; rules</button><a class="btn btn-ghost btn-sm" href="/follow-up?channel=whatsapp">WhatsApp drafts ↗</a></div>';
+    if (actions) actions.innerHTML = '<div class="seg" role="group" aria-label="Follow-up view"><button type="button" class="seg-btn on" data-fmode="queues" aria-pressed="true">Needs follow-up</button><button type="button" class="seg-btn" data-fmode="email" aria-pressed="false">Compose email</button><button type="button" class="seg-btn" data-fmode="auto" aria-pressed="false">Automatic</button><button type="button" class="seg-btn" data-fmode="wa" aria-pressed="false">WhatsApp blast</button><button type="button" class="seg-btn" data-fmode="templates" aria-pressed="false">Templates &amp; rules</button></div>';
     var box = document.createElement("section");
     box.className = "panel"; box.id = "shared-followup-panel"; box.hidden = true;
     box.innerHTML = '<div id="fu-state" class="banner" role="status">Loading…</div>' +
@@ -769,7 +1063,7 @@
     var recipientTable = box.querySelector("#fu-body").closest(".table-wrap");
     recipientTable.classList.add("compact-recipient-table");
     var $ = function (id) { return box.querySelector("#" + id); };
-    var auto = null;
+    var auto = null, wa = null;
     var S = { lib: [], kind: "followup", scope: "open", models: [], only: "", selected: {}, edits: {}, results: {}, sending: false, mode: "queues", ready: false, open: "" };
     var team = function () { return typeof SENDERS === "object" ? SENDERS : {}; };
     var saved = {}; try { saved = JSON.parse(lsGet(MAIL_KEY) || "{}"); } catch (e) { saved = {}; }
@@ -787,6 +1081,8 @@
       var templates = follow.querySelector("#followup-settings-panel"); if (templates) templates.hidden = m !== "templates";
       if (m === "auto" && !auto) auto = initAutoPanel(follow, box);
       if (auto) { follow.querySelector("#shared-auto-panel").hidden = m !== "auto"; if (m === "auto") auto.open(); }
+      if (m === "wa" && !wa) wa = initWaPanel(follow, box);
+      if (wa) { follow.querySelector("#shared-wa-panel").hidden = m !== "wa"; if (m === "wa") wa.open(); }
       Array.prototype.forEach.call(follow.querySelectorAll("[data-fmode]"), function (b) { var on = b.getAttribute("data-fmode") === m; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
       if (m === "email") boot();
     }
@@ -1154,7 +1450,8 @@
       window.setTimeout(function () { box.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
     };
     window.__imdsEmailRecap = function () { window.__imdsEmailFor("", "recap"); };
-    setMode(location.hash === "#followup" && new URLSearchParams(location.search).get("section") === "templates" ? "templates" : "queues");
+    var sec = location.hash === "#followup" ? new URLSearchParams(location.search).get("section") : "";
+    setMode(sec === "templates" ? "templates" : sec === "whatsapp" ? "wa" : "queues");
   }
 
   // ---- Follow-up → Templates & rules ----

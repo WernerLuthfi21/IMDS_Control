@@ -13,8 +13,10 @@ export const DEFAULT_OPEN_STATUS = "NOT SUBMITTED YET";
 export const RESOLVE_STATUSES = ["NOT SUBMITTED YET", "WORKING", "ACCEPTED", "REJECTED"] as const;
 export const MAX_EVENTS = 5000;
 
-export type Action = "set-target" | "to-check" | "resolve" | "stop-run" | "restore" | "reassign" | "renumber";
-export const ACTIONS: Action[] = ["set-target", "to-check", "resolve", "stop-run", "restore", "reassign", "renumber"];
+export type Action = "set-target" | "to-check" | "resolve" | "stop-run" | "restore" | "reassign" | "renumber" | "set-status" | "follow-workbook";
+export const ACTIONS: Action[] = ["set-target", "to-check", "resolve", "stop-run", "restore", "reassign", "renumber", "set-status", "follow-workbook"];
+/** Statuses a person may set by hand on a part in the Tracker (Check and Stop run have their own actions). */
+export const MANUAL_STATUSES = RESOLVE_STATUSES;
 /** Part number as stored (trimmed, upper case, inner spaces removed) and the normalised form used for matching. */
 export const cleanPartNo = (v: unknown) => String(v ?? "").toUpperCase().replace(/\s+/g, "").replace(/[^A-Z0-9\-._/]/g, "").slice(0, 40);
 export const normPartNo = (v: unknown) => String(v ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -26,7 +28,7 @@ export type Identity = {
 };
 export type CheckEntry = { at: string; by: string; reason: string; from: Identity };
 export type LogEvent = {
-  id: string; at: string; by: string; action: Exclude<Action, "set-target">;
+  id: string; at: string; by: string; action: Exclude<Action, "set-target" | "follow-workbook">;
   reason: string; before: Identity; after?: Partial<Identity>;
 };
 export type PartLog = { checks: Record<string, CheckEntry>; events: LogEvent[] };
@@ -81,7 +83,7 @@ export function sanitizePartLog(v: unknown): PartLog {
     if (!e || typeof e !== "object") continue;
     const x = e as Record<string, unknown>;
     const action = txt(x.action, 20) as LogEvent["action"];
-    if (!["to-check", "resolve", "stop-run", "restore", "reassign", "renumber"].includes(action) || !/^[0-9a-f-]{36}$/i.test(txt(x.id, 40))) continue;
+    if (!["to-check", "resolve", "stop-run", "restore", "reassign", "renumber", "set-status"].includes(action) || !/^[0-9a-f-]{36}$/i.test(txt(x.id, 40))) continue;
     const ev: LogEvent = { id: txt(x.id, 40), at: txt(x.at, 40), by: txt(x.by, 120), action, reason: txt(x.reason, 500), before: cleanIdentity(x.before) };
     if (x.after && typeof x.after === "object") {
       const a = cleanIdentity(x.after), after: Partial<Identity> = {};
@@ -121,6 +123,7 @@ export function validate(action: string, ids: string[], o: Options): string | nu
   if (action === "resolve") {
     if (o.status && !RESOLVE_STATUSES.includes(txt(o.status, 60).toUpperCase() as (typeof RESOLVE_STATUSES)[number])) return "That status cannot be chosen here.";
   }
+  if (action === "set-status" && !MANUAL_STATUSES.includes(txt(o.status, 60).toUpperCase() as (typeof MANUAL_STATUSES)[number])) return "Choose Not Submitted Yet, Working, Accepted or Rejected.";
   if (action === "stop-run" && !txt(o.reason)) return "Write why the part stopped running (it goes into the log).";
   if (action === "reassign" && !txt(o.company) && !txt(o.model)) return "Choose the correct supplier or the correct model.";
   if (action === "renumber") {
@@ -197,6 +200,22 @@ export function planPartOps(action: Action, rows: MasterRow[], current: PartLog,
       log.events.push({ id: r.id, at, by, action, reason: reason || "Part number updated", before: me, after });
       updates.push({ id: r.id, patch });
       logChanged = true;
+      continue;
+    }
+    if (action === "set-status") {
+      // A manual status (e.g. accepted in G-CATS but the workbook is not updated yet). It stays a manual override,
+      // so the next workbook import keeps it, until someone picks "Follow the workbook again".
+      if (isCheckStatus(r.imds_status) || isStopStatus(r.imds_status)) continue;
+      const status = txt(o.status, 60).toUpperCase();
+      if (txt(r.imds_status, 60).toUpperCase() === status) continue;
+      log.events.push({ id: r.id, at, by, action, reason: reason || "Status set by hand", before: me, after: { status } });
+      updates.push({ id: r.id, patch: { imds_status: status } });
+      logChanged = true;
+      continue;
+    }
+    if (action === "follow-workbook") {
+      // Hand the status back to the workbook: the value stays until the next import overwrites it.
+      updates.push({ id: r.id, patch: {}, release: ["imds_status"] });
       continue;
     }
     if (action === "stop-run") {

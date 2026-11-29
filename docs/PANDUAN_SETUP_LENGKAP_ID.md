@@ -270,6 +270,13 @@ Cara kerja: `vercel.json` berisi 24 cron harian (satu per jam; paket Hobby hanya
 - Part number berubah (suffix baru, ECI): di baris part → **New P/N…**. Baris, KEY Excel, status dan tanggal tetap; nomor lama tercatat di log.
 - Pencarian atas mencari supplier **dan part number** (boleh tanpa tanda "-"); klik part langsung membuka supplier-nya di part itu.
 
+## 6f. Status manual dan WhatsApp blast
+
+- **Ubah status part:** di drawer supplier, klik badge status → pilih Not Submitted Yet / Working / Accepted / Rejected. Status ini tidak ditimpa import workbook berikutnya (tanda *Set by hand*) sampai dipilih **Follow the workbook again**. Pilih beberapa part → **Set status** untuk sekaligus. Tindakan lain ada di tombol **Actions**.
+- **WhatsApp blast (gratis):** Follow-up → **WhatsApp blast**. Nomor diambil dari Directory (IMDS PIC 1–3, kontak tambahan berperan "To"; jika kosong, marketing staff / supervisor). Pilih supplier, centang pernyataan, **Start**, lalu untuk tiap pesan tekan **O** (WhatsApp terbuka dengan teks terisi) → tekan Send di WhatsApp → kembali dan tekan **S**. Pertama kali pakai WhatsApp Web, login sekali dengan QR.
+- Kenapa tidak terkirim otomatis: pengiriman otomatis resmi (WhatsApp Cloud API) berbayar per pesan, dan library tidak resmi (Baileys / whatsapp-web.js) melanggar ketentuan WhatsApp sehingga nomor bisa diblokir. Mode ini gratis dan aman, satu klik per pesan.
+- Log bersama mencatat "chat opened", "sent by hand", "skipped" — bukan "delivered". Supplier yang di-WA dalam 3 hari terakhir tidak dipilih otomatis.
+
 ## 7. Flow B: Excel Master → website (edit manual di Excel)
 
 Detail lengkap: `POWER_AUTOMATE_ALL_FLOWS.md` Lampiran C. Ringkas:
