@@ -52,5 +52,7 @@ export async function GET(request: NextRequest) {
     : { note: mode === "relay" ? "Relay mode: the WA Relay bot sends the queued jobs." : "No WhatsApp sender configured: jobs stay queued.", expiredToUnknown: await store.expireHandedOff(now.toISOString()) };
   // E-mail campaigns go to the Power Automate flow (HTTP 202 = handed off, not delivered).
   const email = mail ? await workOnce(store, mail, { channel: "email", now: () => new Date(), leaseMs: 120_000, batch: 40, maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), fileBytes: (f) => store.fileBytes(f), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" }) : null;
-  return NextResponse.json({ imds, judgement, planned, report, email }, { headers: { "Cache-Control": "no-store" } });
+  // Retention: finished sends older than 30 days (and their log) are removed so the tables stay small.
+  let purged = 0; try { purged = await (await import("@/lib/comm/cleanup")).purgeFinished(db, 30); } catch { /* next run */ }
+  return NextResponse.json({ imds, judgement, planned, report, email, purged }, { headers: { "Cache-Control": "no-store" } });
 }

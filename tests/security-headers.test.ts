@@ -30,3 +30,14 @@ describe("security headers", () => {
   });
 });
 
+
+import { describe as d2, expect as e2, it as i2 } from "vitest";
+import { contentSecurityPolicy as csp2, securityHeaders as sh2 } from "@/lib/security/headers";
+d2("embed pages", () => {
+  i2("only /embed/* may be framed, and only by the same origin", () => {
+    e2(csp2({ dev: false, embed: true })).toMatch(/frame-ancestors 'self'/);
+    e2(csp2({ dev: false })).toMatch(/frame-ancestors 'none'/);
+    e2(sh2({ dev: false, embed: true, csp: false }).find((h) => h.key === "X-Frame-Options")?.value).toBe("SAMEORIGIN");
+    e2(sh2({ dev: false, csp: false }).find((h) => h.key === "X-Frame-Options")?.value).toBe("DENY");
+  });
+});

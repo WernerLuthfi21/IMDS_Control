@@ -28,13 +28,14 @@ const toBase64 = (buf: ArrayBuffer) => { let s = ""; const b = new Uint8Array(bu
  * 202 is "handed off", not delivered). Changing supplier, template, sender or scope starts from that draft's own
  * edits, so nothing written for one supplier is carried to another.
  */
-export function TrackerComposer({ parts, models, due, config, dir, files, account, fixture, supplierPdf, reviewHref, modelScope }: {
+export function TrackerComposer({ parts, models, due, config, dir, files, account, fixture, supplierPdf, modelScope, initialSupplier = "" }: {
   parts: TrackerPart[]; models: TrackerModel[]; due: TrackerDueDates; config: FollowupConfig; dir: Directory | null; files: FileInfo[];
   account: Account; fixture: boolean; supplierPdf: (company: string) => Promise<{ name: string; base64: string }>;
   /** The existing composer (kept until parity is signed off): link for a supplier and the model scope to carry. */
   reviewHref: (company: string) => string; modelScope: string;
+  /** Opened from a "Remind" link: start with this supplier. */ initialSupplier?: string;
 }) {
-  const [picked, setPicked] = useState("");
+  const [picked, setPicked] = useState(initialSupplier);
   const [working, setWorking] = useState(false);
   const [templateId, setTemplateId] = useState("");
   const senders = account.senders?.length ? account.senders.map((s) => s.name) : Object.keys(TEAM);
@@ -78,14 +79,6 @@ export function TrackerComposer({ parts, models, due, config, dir, files, accoun
   const last = account.lastSent?.[company];
   const badExtra = extra.split(/[;,\s]+/).filter((x) => x.trim() && !EMAIL.test(x.trim()));
 
-  function handoff(event: React.MouseEvent<HTMLAnchorElement>) {
-    try {
-      sessionStorage.setItem("imds-tracker-compose-handoff", JSON.stringify({ company, kind: template?.kind, template: template?.id, sender: from, working, models: modelScope ? [modelScope] : [], ids: scope.map((p) => p.masterId).filter(Boolean).sort(), edits: edit }));
-    } catch {
-      event.preventDefault();
-      setResult({ kind: "err", text: "The browser could not carry this draft into the existing composer. Copy your edits first." });
-    }
-  }
   function changeDraft(field: "subject" | "body", value: string) { setEdits((l) => ({ ...l, [key]: { ...l[key], [field]: value } })); }
   const canLive = Boolean(account.configured && account.canSend);
   const blocked = !company ? "No supplier has parts in this scope." : !rec.to.length && mode !== "test" ? "No recipient: add an IMDS PIC or middle-management e-mail for this supplier in Directory." : !subject.trim() || !body.trim() ? "Subject and message are required." : badExtra.length ? "Extra CC is not a valid e-mail: " + badExtra.join(", ") : mode === "test" && !EMAIL.test(testTo) ? "Enter your e-mail for the test." : mode === "live" && !canLive ? "Sending is not set up or your role cannot send. Use Outlook draft." : "";
@@ -156,7 +149,7 @@ export function TrackerComposer({ parts, models, due, config, dir, files, accoun
       <button type="button" className="btn btn-primary" disabled={busy || Boolean(blocked)} onClick={() => (mode === "live" ? confirmDlg.current?.showModal() : void dispatch())}>
         {busy ? "Working…" : mode === "test" ? "Send test" : mode === "draft" ? "Download Outlook draft" : "Review and send"}
       </button>
-      {company && <a className="btn" onClick={handoff} href={reviewHref(company).replace("action=reminder", "action=review-draft")}>Open existing composer for {company}</a>}
+      {/* Both Trackers now share this composer (Follow-up & Campaigns), so there is no second composer to hand off to. */}
       {result && <p className={"trk-note trk-note-" + result.kind} role={result.kind === "err" ? "alert" : "status"}>{result.text}{result.detail && <small> {result.detail}</small>}</p>}
     </div>
     <dialog ref={confirmDlg} className="trk-action-dialog" aria-labelledby="trk-send-title" onCancel={(e) => { if (busy) e.preventDefault(); }}>

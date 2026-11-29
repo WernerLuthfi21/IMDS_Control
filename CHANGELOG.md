@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 · Follow-up: one component in both Trackers, clear automation list, cancel / delete / retention
+
+- Purple Tracker → Follow-up now shows the same Follow-up & Campaigns component (Tracker scope) in a same-origin frame (`/embed/tracker-followup`, X-Frame-Options SAMEORIGIN, CSP frame-ancestors 'self' only for /embed/*); "Remind" opens Email · Manual for that supplier. The old panels and the composer hand-off are retired.
+- Your automations: Scheduled (next run), Waiting to be sent (why: old bot version, PC offline, daily limit, sending hours; Cancel), History (Copy, Delete, Clear history).
+- `/api/comm` actions `cancel-send`, `delete-sends`, `clear-finished` (`lib/comm/cleanup.ts`); the worker removes finished sends older than 30 days; relay heartbeats are no longer written to the audit log.
+- Tracker WhatsApp "Blast now" goes right away (also outside the sending hours).
+
 ## 2026-11-30 · Automation builder: when, who, from whom, safety; send tonight; relay v2
 
 - Automate is one 6-step builder (Tracker WhatsApp, Judgement e-mail and WhatsApp, Custom): sender (e-mail "Send from" mailbox), recipients ready from the database (live list refreshed before every run, or ticked fixed list), message & files, **When** (now / once / every day / week / 2 weeks / month by week or day number, exact HH:MM WIB, next runs shown), **Safety** (daily limit with recommendation, skip recently messaged, sending hours or any time, "send right away" for tonight), review sentence. Saved automations: Edit, Copy, Pause, Resume, Stop, next run.

@@ -97,9 +97,11 @@ test("legacy handoff applies the selected scope and opens the existing composer 
   await page.goto("/imds-tracker?from=tracker-migration&model=SYNTH-01&status=rejected#suppliers");
   await expect(page.locator(".sup-link")).toHaveText(["Fixture Seals"]);
   await page.goto("/imds-tracker?from=tracker-migration&supplier=Fixture%20Seals&action=reminder#followup");
-  await expect(page.locator("[data-fsec=email]")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("[data-fhow=manual]")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#fu-kinds [data-kind=followup]")).toHaveAttribute("aria-pressed", "true");
+  // Follow-up is the same component as Follow-up & Campaigns, framed; the reminder opens Email · Manual for that supplier.
+  await expect(page.locator("#fu-embed")).toHaveAttribute("src", /supplier=Fixture%20Seals#tracker\/email\/manual$/);
+  const fu = page.frameLocator("#fu-embed");
+  await expect(fu.getByRole("tab", { name: "Email", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(fu.getByRole("combobox", { name: "Supplier", exact: true })).toHaveValue("Fixture Seals");
 });
 
 for (const theme of ["light","dark"] as const) {
@@ -249,7 +251,6 @@ for(const theme of ["light","dark"] as const){
     await page.getByRole("tab",{name:"Email",exact:true}).click();
     await page.getByRole("combobox",{name:"Supplier",exact:true}).selectOption("Fixture Seals");
     await expect(page.getByRole("heading",{name:"Message preview"})).toBeVisible();
-    await expect(page.getByRole("link",{name:"Open existing composer for Fixture Seals"})).toHaveAttribute("href",/supplier=Fixture\+Seals/);
     await page.getByRole("tab",{name:"Templates",exact:true}).click();
     await page.getByLabel("Subject",{exact:true}).fill("Synthetic request {supplier}");
     await page.getByRole("button",{name:"Save templates"}).click();
@@ -296,21 +297,6 @@ test("Reports downloads the executive and supplier PDFs from React",async({page,
     await result.saveAs(path);
     expect(readFileSync(path).subarray(0,5).toString()).toBe("%PDF-");
   }
-});
-
-test("reviewing a supplier draft retains the edited message and never dispatches",async({page,context})=>{
-  await serveLegacyFixture(context);
-  const dispatch:string[]=[];
-  page.on("request",r=>{if(r.method()==="POST" && r.url().endsWith("/followups"))dispatch.push(r.url());});
-  await page.goto("/tracker-migration/fixture#followup");
-  await page.getByRole("tab",{name:"Email",exact:true}).click();
-  await page.getByRole("combobox",{name:"Supplier",exact:true}).selectOption("Fixture Seals");
-  await page.getByLabel("Draft subject").fill("Synthetic scoped draft");
-  await page.getByLabel("Draft body").fill("Please review the selected fixture part.");
-  await page.getByRole("link",{name:"Open existing composer for Fixture Seals"}).click();
-  await expect(page.locator(".fu-sub:visible")).toHaveValue("Synthetic scoped draft");
-  await expect(page.locator(".fu-msg:visible")).toHaveValue("Please review the selected fixture part.");
-  expect(dispatch).toEqual([]);
 });
 
 test("supplier drawer: status menu, Actions menu, due dates and Excel are native", async ({ page, context }, info) => {
@@ -446,28 +432,16 @@ test("WhatsApp blast: Directory numbers, one by one, log never claims delivery",
   expect(logs.map(l => [l.status, l.supplierName, l.recipient])).toEqual([["WA_OPENED", "Fixture Gears", "Sari · +62815•••333"], ["WA_SENT", "Fixture Gears", "Sari · +62815•••333"], ["WA_SKIPPED", "Fixture Seals", "Rina · +62812•••111"]]);
 });
 
-test("legacy Tracker: same Follow-up menu; WhatsApp → Automate sends each supplier its own text through the relay", async ({ page, context }) => {
+test("legacy Tracker: Follow-up is the same hub (one system), with the Tracker's data", async ({ page, context }) => {
   await serveLegacyFixture(context);
-  const posts: Record<string, unknown>[] = [];
-  await page.route("**/api/comm", (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ json: { role: "admin", provider: { mode: "relay", relays: [{ id: "r1", name: "WA Relay", connected: true, number: "62812•••111", sentToday: 0, dailyCap: 40 }] }, campaigns: [], jobs: [] } });
-    posts.push(route.request().postDataJSON()); return route.fulfill({ json: { queued: 1, skipped: [], note: "1 queued for the WhatsApp relay." } });
-  });
-  page.on("dialog", (d) => void d.accept());
   await page.goto("/imds-tracker#followup");
-  for (const label of ["Who needs follow-up", "Email", "WhatsApp", "Templates"]) await expect(page.locator("[data-fsec]").filter({ hasText: label })).toBeVisible();
-  await page.locator("[data-fsec=email]").click();
-  await expect(page.locator("[data-fhow=manual]")).toBeVisible();
-  await page.locator("[data-fsec=wa]").click();
-  await page.locator("[data-fhow=auto]").click();
-  await expect(page.locator("#wa-relay")).toContainText("WhatsApp sender connected");
-  await expect(page.locator("#wa-start")).toBeHidden();
-  await page.locator("#wa-mynum").fill("0812 9999 0000");
-  await page.locator("#wa-blast").click();
-  await expect.poll(() => posts.length).toBe(1);
-  const b = posts[0] as { action: string; scope: string; mode: string; body: string; recipients: { address: string; values: { msg: string; supplier: string } }[] };
-  expect(b).toMatchObject({ action: "quick-send", scope: "tracker", channel: "whatsapp", mode: "now", body: "{msg}" });
-  expect(b.recipients[0].address).toBe("6281200001111");
-  expect(b.recipients[0].values.msg).toContain("Fixture Seals");
-  expect(b.recipients.every((r) => r.values.msg.includes(r.values.supplier))).toBe(true);
+  const fu = page.frameLocator("#fu-embed");
+  for (const label of ["Who needs follow-up", "Email", "WhatsApp", "Templates"]) await expect(fu.getByRole("tab", { name: label, exact: true })).toBeVisible();
+  await fu.getByRole("tab", { name: "WhatsApp", exact: true }).click();
+  await fu.getByRole("radio", { name: /Automate/ }).click();
+  await expect(fu.getByRole("radio", { name: "Blast a selection now" })).toBeVisible();
+  await fu.getByRole("tab", { name: "Email", exact: true }).click();
+  await expect(fu.getByRole("region", { name: "Your automations" })).toBeVisible();
+  const h = await page.locator("#fu-embed").evaluate((el) => (el as HTMLIFrameElement).getBoundingClientRect().height);
+  expect(h).toBeGreaterThan(400);
 });

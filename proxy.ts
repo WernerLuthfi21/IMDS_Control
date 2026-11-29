@@ -17,7 +17,7 @@ export async function proxy(request: NextRequest) {
   // its own scripts; the layout tags the theme script via x-nonce. The Tracker keeps its own policy (next.config.ts).
   const isTracker = pathname === "/imds-tracker" || pathname.startsWith("/imds-tracker/");
   const nonce = isApi || isTracker ? null : makeNonce();
-  const csp = nonce ? contentSecurityPolicy({ dev: process.env.NODE_ENV !== "production", supabaseUrl: url, nonce }) : null;
+  const csp = nonce ? contentSecurityPolicy({ dev: process.env.NODE_ENV !== "production", supabaseUrl: url, nonce, embed: pathname.startsWith("/embed/") }) : null;
   if (nonce && csp) { forwardedHeaders.set("x-nonce", nonce); forwardedHeaders.set("content-security-policy", csp); }
   const withCsp = <T extends NextResponse>(res: T): T => { if (csp) res.headers.set("Content-Security-Policy", csp); return res; };
 

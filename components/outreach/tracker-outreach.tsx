@@ -19,7 +19,7 @@ import { TemplateStudio, type Item } from "./template-studio";
 import type { Mode, Section } from "./outreach-hub";
 
 type FileInfo = Omit<LibraryFile, "base64">;
-export type TrackerProps = { modelScope: string; parts: TrackerPart[]; models: TrackerModel[]; due: TrackerDueDates; fixture: boolean; compose: (company: string) => string; supplierPdf: (company: string) => Promise<{ name: string; base64: string }> };
+export type TrackerProps = { initialSupplier?: string; modelScope: string; parts: TrackerPart[]; models: TrackerModel[]; due: TrackerDueDates; fixture: boolean; compose: (company: string) => string; supplierPdf: (company: string) => Promise<{ name: string; base64: string }> };
 
 const FC_SAMPLE: Record<string, string> = { supplier: "PT Contoh Komponen", code: "S1234", count: "4", projects: "D26A", deadlines: "15 Dec 2026", partlist: "1. 90910-AB123 …", models: "D26A", modelshort: "D26A", sender: "Werner", sendername: "Abdullah Luthfi Werner", greeting: "Dear Sir/Madam", date: "1 Dec 2026", updated: "30 Nov 2026", duedate: "15 Dec 2026" };
 
@@ -60,7 +60,7 @@ export function TrackerOutreach({ section, mode, props }: { section: Section; mo
   if (!t.settings) return <p role="status" className="ob-hint">Loading follow-up settings…</p>;
   const cfg = t.settings.value;
   if (section === "who") return <TrackerQueues parts={props.parts} models={props.models} due={props.due} fixture={props.fixture} compose={props.compose} modelScope={props.modelScope}/>;
-  if (section === "email" && mode === "manual") return <TrackerComposer parts={props.parts} models={props.models} due={props.due} config={cfg} dir={t.dir} files={t.files} account={t.account} fixture={props.fixture} supplierPdf={props.supplierPdf} reviewHref={props.compose} modelScope={props.modelScope}/>;
+  if (section === "email" && mode === "manual") return <TrackerComposer parts={props.parts} models={props.models} due={props.due} config={cfg} dir={t.dir} files={t.files} account={t.account} fixture={props.fixture} supplierPdf={props.supplierPdf} reviewHref={props.compose} modelScope={props.modelScope} initialSupplier={props.initialSupplier}/>;
   if (section === "email") return <TrackerAutomations config={cfg} canEdit={t.canEdit} save={t.save} fixture={props.fixture} files={t.files} setFiles={t.setFiles} models={props.models}/>;
   if (section === "whatsapp" && mode === "manual") return <TrackerWhatsApp parts={props.parts} models={props.models} dir={t.dir} fixture={props.fixture}/>;
   if (section === "whatsapp") return <TrackerWaAuto props={props} dir={t.dir}/>;
