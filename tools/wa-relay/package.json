@@ -1,0 +1,11 @@
+{
+  "name": "imds-wa-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WhatsApp relay for IMDS Communications: links a dedicated WhatsApp number by QR and sends the approved, consented queue from the web app.",
+  "type": "module",
+  "main": "index.mjs",
+  "scripts": { "start": "node index.mjs", "dry-run": "node index.mjs --dry-run" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "baileys": "6.7.24", "qrcode-terminal": "0.12.0", "pino": "9.6.0" }
+}

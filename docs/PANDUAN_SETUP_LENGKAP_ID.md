@@ -305,6 +305,46 @@ WA blast manual (Follow-up → WhatsApp) gratis tapi tiap pesan dikirim dengan t
    - Status bisa dilihat di **Activity**. Pesan yang hasilnya tidak pasti ditandai *Needs operator (unknown)* dan tidak dikirim ulang otomatis.
 8. **Darurat:** set `COMM_EMERGENCY_STOP=1` (lalu redeploy), atau Pause / Stop di kampanye.
 
+## 6h. WhatsApp auto-blast GRATIS lewat WA Relay (bot di PC)
+
+Tanpa biaya Meta. Sebuah bot kecil (`tools/wa-relay`) berjalan di PC kantor, login ke **nomor WhatsApp khusus** lewat QR (seperti WhatsApp Web), lalu mengirim antrean dari halaman *Campaigns & auto WhatsApp*. Aplikasi tetap memeriksa consent, opt-out, approval, jam tenang, file, dan batas harian sesaat sebelum menyerahkan setiap pesan ke bot.
+
+> Risiko: ini klien WhatsApp tidak resmi (Baileys). WhatsApp bisa membatasi atau memblokir nomor yang mengirim otomatis.
+> - Pakai nomor khusus (bukan nomor pribadi atau nomor utama kantor).
+> - Mulai dengan batas rendah (≤ 20–40 per hari).
+> - Kirim hanya ke supplier yang sudah setuju.
+> - Pastikan dulu boleh menurut kebijakan IT.
+
+1. **Database:** jalankan migration `20261129010000_communication_foundation.sql` lalu `20261129020000_comm_claim_by_channel.sql` di Supabase SQL editor.
+2. **Vercel → Environment Variables (Production)**, lalu redeploy:
+   - `COMM_WA_RELAY_TOKEN` = teks acak minimal 24 karakter (rahasia, jangan dibagikan);
+   - `COMM_WORKER_ENABLED=1`;
+   - `CRON_SECRET` (sudah ada).
+
+   Jangan set `COMM_WA_ENABLED`, karena mode relay dipakai otomatis.
+3. **PC (Windows), sekali saja:**
+   1. Pasang Node.js 20+ dari nodejs.org.
+   2. Salin folder `tools/wa-relay` dari repo ke PC.
+   3. Buka Command Prompt di folder itu dan jalankan `copy .env.example .env`.
+   4. Isi `RELAY_TOKEN` di `.env` dengan nilai yang sama dengan `COMM_WA_RELAY_TOKEN`.
+   5. Jalankan `npm install` lalu `npm start`.
+   6. Di HP nomor khusus: WhatsApp → *Perangkat tertaut* → *Tautkan perangkat* → scan QR yang muncul.
+   7. Biarkan jendela tetap terbuka. Sesi tersimpan di folder `auth`, jadi tidak perlu scan ulang.
+   8. Agar bot jalan otomatis saat PC menyala: Task Scheduler → *Create Basic Task* → saat log on → program `cmd`, argumen `/c cd /d C:\path\wa-relay && npm start`.
+4. **Uji dulu tanpa kirim:** `npm run dry-run`. Bot hanya mencetak pesan yang *akan* dikirim. Catatan: job yang diambil saat dry-run ikut tercatat sebagai "sent", jadi jalankan dry-run sebelum kampanye diaktifkan, atau pakai kampanye uji.
+5. **Di aplikasi:**
+   1. Buka *Campaigns & auto WhatsApp*. Status atas harus menampilkan **WhatsApp relay connected**.
+   2. Contacts & consent → **Import IMDS suppliers** → centang yang setuju → **Record consent** (channel WhatsApp, purpose `imds-followup`).
+   3. Templates → template WhatsApp bebas teks (tidak perlu approval Meta), parameter `name, supplier, count, partlist, deadline`. Orang kedua menekan Approve.
+   4. Campaigns → buat kampanye → Preview → orang kedua menekan Approve → admin menekan **Activate schedule**.
+6. **Cara kerja:**
+   - Worker menyusun antrean tiap jam.
+   - Bot mengambil 1 pesan, mengecek nomor terdaftar di WhatsApp, mengetik lalu mengirim teks + PDF, dan menunggu 25–75 detik acak sebelum pesan berikutnya.
+   - Bot hanya kirim pada jam kerja (`WORK_HOURS`) dan maksimal `DAILY_CAP` per hari.
+   - Status *sent / delivered / read* masuk ke **Activity**.
+   - Supplier yang membalas **STOP** otomatis tidak dikirimi lagi.
+7. **Berhenti:** tutup jendela bot, atau *Pause/Stop* kampanye, atau `COMM_EMERGENCY_STOP=1` di Vercel.
+
 ## 7. Flow B: Excel Master → website (edit manual di Excel)
 
 Detail lengkap: `POWER_AUTOMATE_ALL_FLOWS.md` Lampiran C. Ringkas:

@@ -298,3 +298,47 @@ describe("IMDS → WhatsApp auto blast pieces (SYNTHETIC)", () => {
     await expect(up({ ...agendaV1 })).rejects.toThrow("has no stored bytes");
   });
 });
+
+describe("WhatsApp relay (free path, SYNTHETIC)", () => {
+  it("authorises only the exact long token and recognises STOP replies", async () => {
+    const { relayAuthorized, isOptOut, relayText } = await import("@/lib/comm/relay");
+    const tok = "x".repeat(32);
+    expect(relayAuthorized("Bearer " + tok, tok)).toBe(true);
+    expect(relayAuthorized("Bearer " + tok + "y", tok)).toBe(false);
+    expect(relayAuthorized("Bearer short", "short")).toBe(false);
+    expect(relayAuthorized(null, tok)).toBe(false);
+    expect(["STOP", " berhenti ", "Unsubscribe!"].every(isOptOut)).toBe(true);
+    expect(isOptOut("stop sending the PDF please")).toBe(false);
+    expect(relayText("Halo", undefined, true)).toBe("Halo\n\nBalas STOP jika tidak ingin menerima pesan ini lagi.");
+  });
+  it("claim → send → result: consent re-checked, sent once, receipts move forward, failures map safely", async () => {
+    const { RELAY_CAPS, toSendResult } = await import("@/lib/comm/relay");
+    const { prepareBatch, recordOutcome, emptyReport } = await import("@/lib/comm/outbox");
+    const { s, c, rev } = setup({ channel: "whatsapp" });
+    activate(c, rev);
+    await planRun(s, c.id, "2026-12-02T02:00:00.000Z", T0, values);
+    s.consentList.filter((x) => x.contactId === "p2").forEach((x) => { x.revokedAt = "2026-12-01T00:00:00Z"; });
+    const rep = emptyReport(), o = { ...opts(), channel: "whatsapp" as const, leaseMs: 45 * 60_000, batch: 5 };
+    const ready = await prepareBatch(s, RELAY_CAPS, o, rep);
+    expect(ready.map((r) => r.to)).toEqual(["628000000001"]);          // p2 revoked → skipped, p3 missing variable
+    expect(await prepareBatch(s, RELAY_CAPS, o, emptyReport())).toEqual([]); // a second relay gets nothing
+    await recordOutcome(s, ready[0], toSendResult("sent", "ABC", ""), o, rep);
+    const j = s.jobs.get(ready[0].job.id)!;
+    expect([j.status, j.providerMessageId]).toEqual(["accepted", "relay:ABC"]);
+    expect(await applyStatus(s, { messageId: "relay:ABC", status: "read", at: T0.toISOString(), key: "relay:ABC:read" }, T0)).toBe("applied");
+    expect(s.jobs.get(j.id)!.status).toBe("read");
+    // Result with a stale token (another relay, crash) is fenced.
+    rep.fenced = 0;
+    await recordOutcome(s, { job: j, token: 999 }, toSendResult("sent", "X", ""), o, rep);
+    expect(rep.fenced).toBe(1);
+    expect(toSendResult("not_on_whatsapp", undefined, "")).toMatchObject({ kind: "rejected", retryable: false });
+    expect(toSendResult("failed_before_send", undefined, "").kind).toBe("error_before_send");
+    expect(toSendResult("unknown", undefined, "").kind).toBe("timeout_after_send");
+    expect(toSendResult("sent", undefined, "").kind).toBe("timeout_after_send"); // "sent" without an id is not proof
+  });
+  it("relay mode approves WhatsApp free text without a provider template", () => {
+    const { c, rev } = setup({ channel: "whatsapp", rev: { provider: undefined } });
+    expect(() => approve(c, rev, "approver@x", T0.toISOString())).toThrow(/not submitted at the provider/);
+    expect(approve(c, rev, "approver@x", T0.toISOString(), { providerCheck: false }).hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+});

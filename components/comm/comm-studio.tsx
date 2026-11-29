@@ -10,7 +10,7 @@ type JobRow = { id: string; campaign_id: string; contact_id: string; channel: Ch
 type Caps = Record<Channel, { maxFiles: number; maxBytes: number; mimes: string[]; note: string }>;
 type Data = {
   role: string; me: string; can: Record<string, boolean>; templates: { id: string; name: string; purpose: string; channel: Channel; archived_at: string | null; created_by: string }[];
-  revisions: TemplateRevision[]; campaigns: (Campaign & { changed: string[]; version?: number })[]; contacts: Contact[]; consents: Consent[]; files: FileRow[]; jobs: JobRow[]; caps: Caps; provider: { whatsapp: boolean; worker: boolean };
+  revisions: TemplateRevision[]; campaigns: (Campaign & { changed: string[]; version?: number })[]; contacts: Contact[]; consents: Consent[]; files: FileRow[]; jobs: JobRow[]; caps: Caps; provider: { whatsapp: boolean; worker: boolean; mode?: "relay" | "cloud" | "off"; relay?: { at: string; connected?: boolean; number?: string; sentToday?: number; dailyCap?: number } | null };
 };
 type Preview = { perRecipient: { contactId: string; name: string; address?: string; rendered: { subject?: string; body: string; footer?: string }; missing: { field: string; message: string }[]; files: string[]; fileError?: string; consent: boolean }[];
   slots: string[]; cost: { usd: number; withinCap: boolean }; channelWarning: string | null; problems: string[] };
@@ -44,9 +44,10 @@ export function CommStudio() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
+  const [loadedAt, setLoadedAt] = useState(0);
   useEffect(() => {
     let live = true;
-    fetch("/api/comm", { cache: "no-store" }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); if (live) { setData(j); setError(""); } })
+    fetch("/api/comm", { cache: "no-store" }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); if (live) { setData(j); setError(""); setLoadedAt(Date.now()); } })
       .catch((e) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
     return () => { live = false; };
   }, [tick]);
@@ -56,7 +57,9 @@ export function CommStudio() {
   return <>
     <div className="comm-state" role="status">
       <span className={"status " + (data.provider.worker ? "status-green" : "status-gray")}>Worker {data.provider.worker ? "on" : "off"}</span>
-      <span className={"status " + (data.provider.whatsapp ? "status-green" : "status-amber")}>WhatsApp provider {data.provider.whatsapp ? "configured" : "not configured — jobs stay queued"}</span>
+      {data.provider.mode === "relay" ? (() => { const r = data.provider.relay, mins = r ? Math.round((loadedAt - Date.parse(r.at)) / 60000) : null, live = Boolean(r?.connected) && mins != null && mins <= 12;
+        return <span className={"status " + (live ? "status-green" : "status-amber")} title="IMDS WA Relay on your PC (tools/wa-relay)">WhatsApp relay {live ? `connected · ${r?.number || ""} · ${r?.sentToday ?? 0}/${r?.dailyCap ?? "?"} today` : r ? `not connected · last seen ${mins} min ago` : "not started yet — run tools/wa-relay on the PC"}</span>; })()
+        : <span className={"status " + (data.provider.whatsapp ? "status-green" : "status-amber")}>WhatsApp {data.provider.mode === "cloud" ? "Cloud API configured" : "sender not configured — jobs stay queued"}</span>}
       <span className="muted small">Role: {data.role}. Approval needs a second person.</span>
     </div>
     <SettingsTabs compact syncHash label="Communication sections" tabs={[

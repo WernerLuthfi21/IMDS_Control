@@ -38,6 +38,5 @@
   "exclude": [
     "node_modules",
     ".github/workflows/**",
-    "docs/power-automate/**"
-  ]
+    "docs/power-automate/**", "tools"]
 }

@@ -151,3 +151,8 @@ Open findings (owner decision, Tracker is approved UI):
   - `COMM_WA_TOKEN`, `COMM_WA_PHONE_NUMBER_ID`, `COMM_WA_APP_SECRET`, `COMM_WA_VERIFY_TOKEN`;
   - `COMM_WA_GRAPH_VERSION`, `COMM_EMERGENCY_STOP`.
 - Statuses are kept distinct and never claim more than the provider proves: draft opened / copied (manual WhatsApp in the Tracker), handed to provider, provider accepted, sent / delivered / read (signed webhook only), failed, skipped, UNKNOWN (needs an operator).
+
+- WhatsApp relay (free path):
+  - `COMM_WA_RELAY_TOKEN` (≥ 24 characters, server-only, compared in constant time) authorises the bot on the owner's PC; it can only claim jobs that already passed approval and the pre-dispatch checks, and report outcomes.
+  - The bot keeps its WhatsApp session in `tools/wa-relay/auth` (git-ignored), logs masked numbers only, and never stores message history.
+  - Unofficial client: the owner accepted the number-restriction risk (2026-11-29) and uses a dedicated number.
