@@ -30,7 +30,13 @@ async function stubs(context: BrowserContext) {
   });
 }
 
-async function overflow(page: Page) {
+async function overflow(page: Page): Promise<{ doc: number; out: string[] }> {
+  for (let i = 0; ; i++) {
+    try { return await measure(page); }
+    catch (e) { if (i >= 3 || !/context was destroyed|navigat/i.test(String(e))) throw e; await page.waitForLoadState("networkidle").catch(() => {}); }
+  }
+}
+async function measure(page: Page) {
   return page.evaluate(() => {
     const vw = document.documentElement.clientWidth, out: string[] = [];
     const doc = document.documentElement.scrollWidth - vw;
@@ -87,7 +93,7 @@ for (const w of [360, 768, 1280]) test(`open drawers, menus and tabs fit at ${w}
   await page.screenshot({ path: info.outputPath(`whatsapp-${w}.png`), fullPage: true });
   await page.goto("/communications");
   for (const tab of [/Campaigns/, /Templates/, /Contacts/, /Files/, /Activity/]) { await page.getByRole("tab", { name: tab }).click(); await check("communications " + tab.source); }
-  await page.goto("/judgement"); await check("judgement");
+  await page.goto("/judgement"); await page.waitForLoadState("networkidle").catch(() => {}); await check("judgement");
   await context.close();
   expect(problems).toEqual([]);
 });
