@@ -5,15 +5,16 @@ import { canAccessImdsTracker } from "@/lib/security/imds-tracker";
 import { DEFAULT_CONFIG, sanitizeConfig } from "@/lib/followup/center";
 import { sanitizeDueDates } from "@/lib/imds-master/due-dates";
 import { sanitizePartLog } from "@/lib/imds-master/part-log";
+import { sanitizeTemplates } from "@/lib/outreach/templates";
 
 export const runtime = "nodejs";
-const KEYS = ["directory", "followup_config", "due_dates", "part_log"] as const;
+const KEYS = ["directory", "followup_config", "due_dates", "part_log", "outreach_templates"] as const;
 type Key = (typeof KEYS)[number];
 const TABLE_MISSING = /schema cache|does not exist|could not find the table/i;
 const MIGRATION_HINT = "The settings table does not exist yet. Open the Supabase SQL editor and run supabase/migrations/20261110000000_tracker_settings.sql once, then try again.";
-const MAX_BYTES: Record<Key, number> = { directory: 3_000_000, followup_config: 200_000, due_dates: 600_000, part_log: 4_000_000 };
+const MAX_BYTES: Record<Key, number> = { directory: 3_000_000, followup_config: 200_000, due_dates: 600_000, part_log: 4_000_000, outreach_templates: 300_000 };
 const DUE_HINT = "Due dates cannot be shared yet: run supabase/migrations/20261119010000_tracker_due_dates.sql once in the Supabase SQL editor.";
-const clean = (key: Key, v: unknown) => key === "followup_config" ? sanitizeConfig(v ?? DEFAULT_CONFIG) : key === "due_dates" ? sanitizeDueDates(v) : key === "part_log" ? sanitizePartLog(v) : (v ?? null);
+const clean = (key: Key, v: unknown) => key === "followup_config" ? sanitizeConfig(v ?? DEFAULT_CONFIG) : key === "due_dates" ? sanitizeDueDates(v) : key === "part_log" ? sanitizePartLog(v) : key === "outreach_templates" ? sanitizeTemplates(v) : (v ?? null);
 
 /** Versioned settings shared by everyone who uses the Tracker. GET ?key=… ; PUT {key,value,baseVersion}. */
 export async function GET(request: NextRequest) {

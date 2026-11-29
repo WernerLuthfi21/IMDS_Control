@@ -13,6 +13,7 @@ import {
   type TrackerScope,
 } from "@/lib/tracker/shared-master";
 import {
+  legacyLink,
   trackerViews,
   trackerViewFromHash,
   type TrackerView,
@@ -35,20 +36,6 @@ type Props = {
   canEdit?: boolean;
   fixture?: { snapshot: MasterSnapshot; dueDates: TrackerDueDates };
 };
-
-function legacyLink(
-  view: TrackerView,
-  scope: TrackerScope,
-  extra: Record<string, string> = {},
-) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries({ ...scope, ...extra }))
-    if (value) params.set(key, value);
-  if (params.size) params.set("from", "tracker-migration");
-  return (
-    "/imds-tracker" + (params.size ? "?" + params.toString() : "") + "#" + view
-  );
-}
 
 function FixtureControls() {
   const [note, setNote] = useState("");

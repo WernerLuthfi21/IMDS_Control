@@ -1,0 +1,133 @@
+import { expect, test, type Page } from "@playwright/test";
+import { auditContrast } from "./contrast";
+
+// SYNTHETIC stand-ins for the APIs behind Follow-up & Campaigns. Nothing is sent: every POST is recorded and answered.
+function stub() {
+  const st = { posts: [] as Record<string, unknown>[], uploads: 0, templatesPut: [] as Record<string, unknown>[], followups: [] as Record<string, unknown>[], campaigns: [] as Record<string, unknown>[] };
+  async function handle(page: Page) {
+    await page.route("**/api/comm", async (route) => {
+      const req = route.request();
+      if (req.method() === "GET") return route.fulfill({ json: { role: "admin", provider: { mode: "relay", relays: [{ id: "r1", name: "WA Relay", createdAt: "2026-11-29T00:00:00Z", lastSeen: "2026-11-30T01:00:00Z", connected: true, number: "62812•••111", sentToday: 2, dailyCap: 40, version: "1", qr: null }] }, campaigns: st.campaigns, jobs: [] } });
+      if ((req.headers()["content-type"] || "").startsWith("multipart/form-data")) { st.uploads++; return route.fulfill({ json: { id: "f-" + st.uploads, version: 1, name: "agenda.pdf", mime: "application/pdf", size: 9, sha256: "x".repeat(64) } }); }
+      const b = req.postDataJSON(); st.posts.push(b);
+      if (b.action === "quick-send") {
+        if (b.mode === "schedule") { st.campaigns.push({ id: "c" + st.campaigns.length, name: b.name || "Scheduled", purpose: `outreach-${b.scope}-${b.channel}`, channel: b.channel, status: "active", schedule: b.schedule, audience: { contactIds: (b.recipients || []).map((_: unknown, i: number) => "p" + i) } }); return route.fulfill({ json: { scheduled: true, recipients: (b.recipients || []).length } }); }
+        return route.fulfill({ json: { queued: b.mode === "test" ? 1 : (b.recipients || []).length, skipped: [], note: `${b.mode === "test" ? 1 : (b.recipients || []).length} queued for the WhatsApp relay.` } });
+      }
+      return route.fulfill({ status: 400, json: { error: "unknown" } });
+    });
+    await page.route("**/api/automation/status", (r) => r.fulfill({ json: { configured: { excel: false, email: true, secret: true }, counts: {}, lastError: null } }));
+    await page.route("**/api/automation/candidates", (r) => r.fulfill({ json: { candidates: [
+      { id: "11111111-1111-4111-8111-111111111111", source_record_key: "K1", delivery_part_no: "SYN-0001", supplier_code: "S100", error_type_label: "Mass tolerance range", hasContact: true, followup: null },
+      { id: "22222222-2222-4222-8222-222222222222", source_record_key: "K2", delivery_part_no: "SYN-0002", supplier_code: "S200", error_type_label: "Substance missing", hasContact: false, followup: "SENT" }] } }));
+    await page.route("**/api/suppliers/contacts", (r) => r.fulfill({ json: { contacts: [{ id: "c1", supplier_code: "S100", supplier_name: "PT Synthetic Seals", contact_name: "Rina", email: "rina@seals.example.invalid", contact_role: "IMDS PIC" }] } }));
+    await page.route("**/api/followups", (r) => { if (r.request().method() === "POST") st.followups.push(r.request().postDataJSON()); return r.fulfill({ json: { followup: { id: "fu-1" } } }); });
+    await page.route("**/api/imds-master/settings**", (r) => {
+      if (r.request().method() === "PUT") { st.templatesPut.push(r.request().postDataJSON()); return r.fulfill({ json: { version: st.templatesPut.length } }); }
+      const key = new URL(r.request().url()).searchParams.get("key");
+      if (key === "directory") return r.fulfill({ json: { value: { entries: { s100: { name: "PT Synthetic Seals", code: "S100", f: { pic1_name: "Rina", pic1_phone: "0812 0000 0101" } } } }, version: 1 } });
+      return r.fulfill({ json: { value: null, version: 0 } });
+    });
+    await page.route("**/api/imds-master/tracker-data", (r) => r.fulfill({ status: 403, json: { error: "restricted" } }));
+  }
+  return { st, handle };
+}
+
+test("Custom (yellow) WhatsApp automate: typed numbers, dropped file, test to me, then blast", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  page.on("dialog", (d) => void d.accept());
+  await page.goto("/follow-up");
+  await page.getByRole("radio", { name: /Custom/ }).click();
+  await page.getByRole("tab", { name: "WhatsApp" }).click();
+  await page.getByRole("radio", { name: /Automate/ }).click();
+  await expect(page.getByText(/Connected · 62812•••111/)).toBeVisible();
+  await page.getByLabel(/WhatsApp numbers · one per line/).fill("Rina, 0812 3456 7890\n+62 813 1111 2222\nnot a number");
+  await expect(page.getByText("Not understood: not a number")).toBeVisible();
+  await page.getByLabel("Attach files").setInputFiles({ name: "agenda.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 synthetic") });
+  await expect(page.getByRole("list", { name: "Attached files" })).toContainText("agenda.pdf");
+  await page.getByLabel("Your WhatsApp number (for the test)").fill("0812 9999 0000");
+  await page.getByRole("button", { name: "Send test to me" }).click();
+  await expect(page.getByText(/^Test: 1 queued/)).toBeVisible();
+  await page.getByRole("button", { name: /Blast now · 2/ }).click();
+  await expect(page.getByText(/^2 queued for the WhatsApp relay/)).toBeVisible();
+  const sends = be.st.posts.filter((p) => p.action === "quick-send");
+  expect(sends.map((p) => p.mode)).toEqual(["test", "now"]);
+  expect(sends[1]).toMatchObject({ scope: "custom", channel: "whatsapp", recipients: [{ name: "Rina", address: "6281234567890" }, { name: "+6281311112222", address: "6281311112222" }] });
+  expect((sends[1].files as unknown[]).length).toBe(1);
+  expect(sends[0].testTo).toBe("0812 9999 0000");
+});
+
+test("Custom e-mail manual: Outlook draft per recipient with the dropped file attached", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.goto("/follow-up#custom/email/manual");
+  await page.getByLabel(/E-mail addresses · one per line/).fill("Rina Wati, rina@seals.example.invalid");
+  await page.getByLabel("Attach files").setInputFiles({ name: "agenda.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 synthetic") });
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Outlook draft" }).click()]);
+  expect(dl.suggestedFilename()).toBe("draft-Rina-Wati.eml");
+  const eml = await (await dl.createReadStream()).toArray().then((c) => Buffer.concat(c).toString());
+  expect(eml).toContain("X-Unsent: 1"); expect(eml).toContain("agenda.pdf"); expect(eml).toContain("rina@seals.example.invalid");
+  expect(be.st.posts).toEqual([]);
+});
+
+test("Judgement: pick a record once, WhatsApp it automatically with the Directory number", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  page.on("dialog", (d) => void d.accept());
+  await page.goto("/follow-up#judgement/who");
+  const who = page.getByRole("region", { name: "Who needs follow-up" });
+  await expect(who.getByRole("cell", { name: "SYN-0001", exact: true })).toBeVisible();
+  await expect(who.getByLabel("WhatsApp number of S100")).toHaveValue(/0812|62812/);
+  await who.getByLabel("Select SYN-0001").check();
+  await who.getByRole("button", { name: "WhatsApp them" }).click();
+  await page.getByRole("radio", { name: /Automate/ }).click();
+  await expect(page.getByText(/1 of 1 selected record\(s\) have a WhatsApp number/)).toBeVisible();
+  await page.getByRole("button", { name: /Blast now · 1/ }).click();
+  await expect(page.getByText(/1 queued/)).toBeVisible();
+  const send = be.st.posts.find((p) => p.action === "quick-send")!;
+  expect(send).toMatchObject({ scope: "judgement", channel: "whatsapp", mode: "now" });
+  expect((send.recipients as { values: Record<string, string> }[])[0].values).toMatchObject({ partNo: "SYN-0001", supplierCode: "S100", errorType: "Mass tolerance range" });
+  expect(String(send.body)).toContain("{partNo}");
+});
+
+test("Judgement e-mail manual records the follow-up for the picked record; schedules appear in the list", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.goto("/follow-up?itemId=11111111-1111-4111-8111-111111111111");
+  await expect(page.getByText(/1 of 1 selected record\(s\) have a supplier PIC e-mail/)).toBeVisible();
+  await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Outlook draft" }).click()]);
+  await expect.poll(() => be.st.followups.length).toBe(1);
+  expect(be.st.followups[0]).toMatchObject({ itemId: "11111111-1111-4111-8111-111111111111", supplierCode: "S100", recipientEmail: "rina@seals.example.invalid" });
+  expect(String(be.st.followups[0].subject)).toContain("SYN-0001");
+  // Custom e-mail → Automate → weekly schedule.
+  await page.goto("/follow-up#custom/email/auto");
+  await page.getByLabel(/E-mail addresses · one per line/).fill("andi@seals.example.invalid");
+  await page.getByRole("button", { name: "Schedule…" }).click();
+  await page.getByRole("radio", { name: "Every week" }).click();
+  await page.getByRole("button", { name: "Fri" }).click();
+  await page.getByRole("button", { name: "Save schedule" }).click();
+  await expect(page.getByText(/Scheduled for 1 recipient/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your automations" })).toContainText("Every Mon, Fri · 09:00");
+});
+
+test("Templates: same editor everywhere; edits are saved with the scope", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.goto("/follow-up#custom/templates");
+  await page.getByRole("button", { name: /Invitation/ }).click();
+  await page.getByLabel("Subject").fill("Invitation: synthetic kick-off");
+  await page.getByRole("button", { name: "+ Recipient name" }).click();
+  await expect(page.getByLabel("Preview")).toContainText("Invitation: synthetic kick-off");
+  await page.getByRole("button", { name: "Save templates" }).click();
+  await expect(page.getByText("Templates saved.")).toBeVisible();
+  const put = be.st.templatesPut[0] as { key: string; value: { templates: { id: string; subject: string; scope: string }[] } };
+  expect(put.key).toBe("outreach_templates");
+  expect(put.value.templates.find((t) => t.id === "custom-email-invite")).toMatchObject({ scope: "custom", subject: "Invitation: synthetic kick-off" });
+});
+
+for (const theme of ["light", "dark"] as const) test(`Follow-up & Campaigns passes the contrast audit in ${theme}`, async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.addInitScript((t) => { try { localStorage.setItem("imds-theme", t); } catch { /* blocked */ } }, theme);
+  for (const view of ["custom/whatsapp/auto", "custom/email/manual", "judgement/who", "custom/templates"]) {
+    await page.goto("/follow-up#" + view);
+    await expect(page.locator(".ob-body")).toBeVisible();
+    await page.waitForTimeout(150);
+    expect(await auditContrast(page), view).toEqual([]);
+  }
+});

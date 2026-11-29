@@ -14,6 +14,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { hashToken, newRelayToken } from "@/lib/comm/relay-store";
 import { unixInstaller, windowsInstaller } from "@/lib/comm/relay-installer";
 import type { Campaign, Consent, Contact, FileRef, TemplateRevision } from "@/lib/comm/types";
+import { buildQuick, normalizeAddress, purposeOf, type QuickInput } from "@/lib/comm/quick";
+import { SupabaseStore } from "@/lib/comm/supabase-store";
+import { planRun, workOnce } from "@/lib/comm/outbox";
+import { emailProvider } from "@/lib/comm/runtime";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,7 +70,7 @@ export async function GET() {
   }
 }
 
-/** Paired relays for the Campaigns page; the pairing QR only for admins and only while fresh (≤ 60 s). */
+/** Paired relays for Follow-up & Campaigns; the pairing QR only for admins and only while fresh (≤ 60 s). */
 async function relayInfo(role: string | null) {
   const admin = createAdminClient();
   if (!admin) return { mode: "off" as const, relay: null, relays: [] };
@@ -128,7 +132,6 @@ export async function POST(request: NextRequest) {
         const deny = need("approve"); if (deny) return deny;
         const { data: r } = await db.from("comm_template_revisions").select("*").eq("id", String(b.revisionId)).single();
         if (!r) return bad("Revision not found.", 404);
-        if (String(r.created_by) === auth.userId) return bad("A second person must approve: you wrote this revision.", 409);
         const rev = revisionOf(r), problems = [...undefinedPlaceholders(rev.content, rev.variables), ...waPlaceholderProblems(rev.content)];
         if (problems.length) return bad("Fix the template first: " + problems.join("; "), 422);
         const { error } = await db.from("comm_template_revisions").update({ status: "approved", approved_by: auth.userId, approved_at: now }).eq("id", r.id);
@@ -173,7 +176,7 @@ export async function POST(request: NextRequest) {
             files: files.files.map((f) => f.name + " v" + f.version), fileError: files.error, consent: Boolean(activeConsent(consents, p.id, c.channel, c.purpose, at)) };
         });
         const fileCount = c.sharedFiles.length + (Object.keys(c.personalFiles).length ? 1 : 0);
-        return NextResponse.json({ perRecipient, slots, caps, cost: estimateCost(perRecipient.filter((x) => x.consent && !x.missing.length).length, Math.max(1, slots.length), c.limits),
+        return NextResponse.json({ perRecipient, slots, caps, cost: estimateCost(perRecipient.filter((x) => !x.missing.length).length, Math.max(1, slots.length), c.limits),
           channelWarning: fileCount > caps.maxFiles ? `This ${c.channel} message can carry ${caps.maxFiles} file(s); ${fileCount} are selected. ${caps.note}` : null,
           problems: [...undefinedPlaceholders(rev.content, rev.variables).map((k) => `{${k}} is not a defined variable.`), ...waPlaceholderProblems(rev.content)] });
       }
@@ -187,7 +190,6 @@ export async function POST(request: NextRequest) {
         const rev = revisionOf(r);
         let patch: Row = {};
         if (b.action === "approve-campaign") {
-          if (c.createdBy === auth.userId) return bad("A second person must approve the campaign.", 409);
           try { patch = { approval: approve(c, rev, auth.userId, now, { providerCheck: (createAdminClient() ? await waModeFor(createAdminClient()!) : "off") !== "relay" }), status: "approved" }; } catch (e) { return bad(e instanceof Error ? e.message : String(e), 409); }
         } else if (b.action === "activate" || b.action === "resume") {
           const changed = changedSinceApproval(c, rev);
@@ -202,6 +204,7 @@ export async function POST(request: NextRequest) {
         await audit(db, auth.userId, "CAMPAIGN_" + String(b.action).toUpperCase().replace("-", "_"), c.id, { parts: b.action === "approve-campaign" ? Object.keys(approvalParts(c, rev)) : undefined });
         return NextResponse.json({ ok: true, status: patch.status });
       }
+      case "quick-send": return quickSend(b, db, auth.userId, auth.role, auth.email);
       case "create-relay": case "revoke-relay": {
         if (auth.role !== "admin") return bad("Only an admin can set up or remove the WhatsApp relay.", 403);
         const admin = createAdminClient(); if (!admin) return bad("SUPABASE_SERVICE_ROLE_KEY is not set on the server.", 503);
@@ -274,4 +277,60 @@ async function upload(request: NextRequest, db: Db, userId: string, role: string
   if (error) return bad(error.message);
   await audit(db, userId, "FILE_UPLOADED", id, { version, size: chk.size, personal: Boolean(owner) });
   return NextResponse.json({ id, version, name: f.name, mime: chk.mime, size: chk.size, sha256: chk.sha256, ownerContactId: owner || undefined });
+}
+
+/**
+ * One click from Follow-up & Campaigns → Email / WhatsApp → Automate: "Send test to me", "Blast now" or "Schedule".
+ * Builds an approved, active campaign (approver = the person clicking; owner decision 2026-11-29) and, for test / now,
+ * plans it at once; e-mail is handed to the Power Automate flow in the same request, WhatsApp is picked up by the
+ * relay within a minute. `audience: "imds"` = every IMDS supplier with outstanding parts (refreshed on each run).
+ */
+async function quickSend(b: Body, db: Db, userId: string, role: string | null, email: string | null) {
+  if (!["admin", "preparer", "reviewer"].includes(role || "")) return bad("Admin, preparer or reviewer role is required to send.", 403);
+  const admin = createAdminClient(); if (!admin) return bad("SUPABASE_SERVICE_ROLE_KEY is not set on the server.", 503);
+  const channel = b.channel === "whatsapp" ? "whatsapp" : "email", scope = (["tracker", "judgement", "custom"].includes(String(b.scope)) ? b.scope : "custom") as QuickInput["scope"];
+  const mode = (["test", "now", "schedule"].includes(String(b.mode)) ? b.mode : "now") as QuickInput["mode"];
+  if (channel === "whatsapp") {
+    const m = await waModeFor(admin);
+    if (m === "off") return bad("Set up the WhatsApp sender first (WhatsApp → Automate → step 1). Nothing was sent.", 409);
+    if (m === "cloud") return bad("The official WhatsApp Cloud API only sends provider-approved templates; use the WA Relay for free text. Nothing was sent.", 409);
+  } else if (!emailProvider()) return bad("The Power Automate e-mail flow is not set (POWER_AUTOMATE_EMAIL_URL in Vercel). Use Manual meanwhile. Nothing was sent.", 409);
+  let recipients = (Array.isArray(b.recipients) ? b.recipients : []) as QuickInput["recipients"];
+  let purpose: string | null = null;
+  if (b.audience === "imds") {
+    const { syncImdsContacts } = await import("@/lib/comm/imds-sync");
+    await syncImdsContacts(admin);
+    const { data } = await admin.from("comm_contacts").select("id,name,email,phone,attributes").eq("source", "imds").limit(2000);
+    recipients = (data || []).filter((r) => (channel === "email" ? r.email : r.phone)).map((r) => ({ name: String(r.name), address: String(channel === "email" ? r.email : r.phone), values: (r.attributes || {}) as Record<string, string>, id: String(r.id) }));
+    purpose = "imds-followup";
+  }
+  let q;
+  try { q = buildQuick({ scope, channel, mode, name: String(b.name || ""), subject: String(b.subject || ""), body: String(b.body || ""), recipients, files: (b.files as FileRef[]) || [], testTo: String(b.testTo || (channel === "email" ? email || "" : "")), schedule: b.schedule as QuickInput["schedule"] }, userId, new Date()); }
+  catch (e) { return bad(e instanceof Error ? e.message : String(e), 422); }
+  // IMDS suppliers keep their stable ids so a recurring run refreshes their parts; other contacts are upserted.
+  const imdsIds = new Map(recipients.filter((r) => (r as { id?: string }).id).map((r) => [normalizeAddress(channel, r.address), String((r as { id?: string }).id)]));
+  const contacts = q.contacts.map((c) => { const id = mode !== "test" ? imdsIds.get(String(c.email || c.phone)) : undefined; return id ? { ...c, id } : c; });
+  const fresh = contacts.filter((c) => !c.id.startsWith("imds:"));
+  if (fresh.length) { const { error } = await admin.from("comm_contacts").upsert(fresh.map((c) => ({ id: c.id, name: c.name, email: c.email || null, phone: c.phone || null, attributes: c.attributes, source: c.source })), { onConflict: "id" }); if (error) return bad(error.message); }
+  const tplPurpose = purposeOf(scope, channel);
+  const { data: t, error: te } = await admin.from("comm_templates").insert({ name: q.templateName, purpose: tplPurpose, channel, created_by: userId }).select("id").single();
+  if (te || !t) return bad(te?.message || "Could not save the message.");
+  const { data: r, error: re } = await admin.from("comm_template_revisions").insert({ template_id: t.id, rev: 1, language: "en", content: q.revision.content, variables: q.revision.variables, status: "approved", created_by: userId, approved_by: userId, approved_at: q.revision.approvedAt }).select("id").single();
+  if (re || !r) return bad(/comm_rev_four_eyes/.test(re?.message || "") ? "Run supabase/migrations/20261130010000_comm_single_approver.sql first." : re?.message || "Could not save the message.");
+  const base: Campaign = { ...q.campaign, id: "", templateId: String(t.id), revisionId: String(r.id), purpose: mode === "test" ? q.purpose : purpose || q.purpose, audience: { contactIds: contacts.map((c) => c.id) } };
+  const rev: TemplateRevision = { ...q.revision, id: String(r.id), templateId: String(t.id) };
+  const approval = approve(base, rev, userId, new Date().toISOString(), { providerCheck: false });
+  const { data: c, error: ce } = await admin.from("comm_campaigns").insert({ name: base.name, purpose: base.purpose, channel, language: "en", sender: "", template_id: t.id, revision_id: r.id, audience: base.audience, shared_files: base.sharedFiles, personal_files: {}, schedule: base.schedule, limits: base.limits, values: {}, status: "active", approval, created_by: userId }).select("id").single();
+  if (ce || !c) return bad(ce?.message || "Could not create the send.");
+  await audit(db, userId, mode === "test" ? "QUICK_TEST" : mode === "now" ? "QUICK_BLAST" : "QUICK_SCHEDULED", String(c.id), { scope, channel, recipients: contacts.length, files: base.sharedFiles.length });
+  if (mode === "schedule") return NextResponse.json({ campaignId: c.id, scheduled: true, recipients: contacts.length });
+  const store = new SupabaseStore(admin), now = new Date();
+  const plan = await planRun(store, String(c.id), now.toISOString(), now, {});
+  await admin.from("comm_campaigns").update({ status: "completed", updated_at: now.toISOString() }).eq("id", c.id);
+  const names = new Map(contacts.map((x) => [x.id, x.name]));
+  const skipped = plan.skipped.map((s) => ({ name: names.get(s.contactId) || s.contactId, reason: s.reason }));
+  let report = null;
+  if (channel === "email" && plan.queued) report = await workOnce(store, emailProvider()!, { channel: "email", now: () => new Date(), leaseMs: 120_000, batch: Math.min(plan.queued, 40), maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), fileBytes: (f) => store.fileBytes(f), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" });
+  return NextResponse.json({ campaignId: c.id, queued: plan.queued, skipped, report,
+    note: channel === "email" ? `${report?.accepted ?? 0} handed off to the Power Automate flow (not a delivery confirmation)${plan.queued > 40 ? "; the rest go out with the next worker run" : ""}.` : `${plan.queued} queued for the WhatsApp relay; it sends them one by one within its working hours and daily limit.` });
 }

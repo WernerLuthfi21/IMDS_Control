@@ -1,9 +1,6 @@
-import { CommStudio } from "@/components/comm/comm-studio";
-import { CommNav } from "@/components/comm/comm-nav";
+import { redirect } from "next/navigation";
 
+/** Campaigns now live in Follow-up & Campaigns (Custom = free messages). */
 export default function CommunicationsPage() {
-  return <>
-    <CommNav current="campaigns" title="Campaigns & auto WhatsApp" subtitle="Scheduled e-mail and WhatsApp through the official provider: versioned templates, consent per purpose, approval by a second person." badge="PROVIDER OFF UNTIL ACTIVATED"/>
-    <CommStudio/>
-  </>;
+  redirect("/follow-up#custom/email/auto");
 }

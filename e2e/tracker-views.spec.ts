@@ -245,25 +245,24 @@ for(const theme of ["light","dark"] as const){
     await context.addInitScript(t=>{localStorage.setItem("imds-theme",t);localStorage.setItem("imds-tracker-theme",t);},theme);
     await page.setViewportSize({width:1440,height:1000});
     await page.goto("/tracker-migration/fixture#followup");
-    await page.getByRole("tab",{name:/Compose email/}).click();
+    await page.getByRole("tab",{name:"Email",exact:true}).click();
     await page.getByRole("combobox",{name:"Supplier",exact:true}).selectOption("Fixture Seals");
     await expect(page.getByRole("heading",{name:"Message preview"})).toBeVisible();
     await expect(page.getByRole("link",{name:"Open existing composer for Fixture Seals"})).toHaveAttribute("href",/supplier=Fixture\+Seals/);
-    await page.getByRole("tab",{name:/Templates & rules/}).click();
+    await page.getByRole("tab",{name:"Templates",exact:true}).click();
     await page.getByLabel("Subject",{exact:true}).fill("Synthetic request {supplier}");
-    await page.getByRole("tab",{name:/Automatic/}).click();
-    await page.getByRole("button",{name:"Add automation"}).click();
-    await page.getByRole("tabpanel",{name:/Automatic/}).getByRole("textbox",{name:"Name",exact:true}).fill("Synthetic paused schedule");
-    await expect(page.getByLabel("Enabled",{exact:true})).not.toBeChecked();
-    await page.getByRole("button",{name:"Save configuration"}).click();
-    await expect(page.getByText("Synthetic paused schedule",{exact:true})).toBeVisible();
-    await page.getByRole("tab",{name:/Templates & rules/}).click();
-    await expect(page.getByLabel("Subject",{exact:true})).toHaveValue("Synthetic request {supplier}");
     await page.getByRole("button",{name:"Save templates"}).click();
+    await expect(page.getByText("Templates saved.")).toBeVisible();
+    await page.getByRole("tab",{name:"Email",exact:true}).click();
+    await page.getByRole("radio",{name:/Automate/}).click();
+    await page.getByRole("textbox",{name:"Name",exact:true}).fill("Synthetic schedule");
+    await page.getByRole("button",{name:"Save as schedule"}).click();
+    await expect(page.getByRole("region",{name:"Your automations"}).getByText("Synthetic schedule",{exact:true})).toBeVisible();
+    await page.getByLabel("Attach files").setInputFiles({name:"synthetic.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4 synthetic")});
+    await expect(page.getByRole("checkbox",{name:/synthetic\.pdf/})).toBeVisible();
+    await page.getByRole("tab",{name:"Templates",exact:true}).click();
+    await expect(page.getByLabel("Subject",{exact:true})).toHaveValue("Synthetic request {supplier}");
     await page.screenshot({path:info.outputPath(`react-templates-${theme}.png`),fullPage:true});
-    await page.getByRole("tab",{name:/Attachments/}).click();
-    await page.getByLabel("Add attachment").setInputFiles({name:"synthetic.txt",mimeType:"text/plain",buffer:Buffer.from("Synthetic fixture.")});
-    await expect(page.getByText("synthetic.txt",{exact:true})).toBeVisible();
   });
 }
 
@@ -300,7 +299,7 @@ test("reviewing a supplier draft retains the edited message and never dispatches
   const dispatch:string[]=[];
   page.on("request",r=>{if(r.method()==="POST" && r.url().endsWith("/followups"))dispatch.push(r.url());});
   await page.goto("/tracker-migration/fixture#followup");
-  await page.getByRole("tab",{name:/Compose email/}).click();
+  await page.getByRole("tab",{name:"Email",exact:true}).click();
   await page.getByRole("combobox",{name:"Supplier",exact:true}).selectOption("Fixture Seals");
   await page.getByLabel("Draft subject").fill("Synthetic scoped draft");
   await page.getByLabel("Draft body").fill("Please review the selected fixture part.");
@@ -376,7 +375,7 @@ test("native composer: recipients, scope and attachments of the chosen supplier 
     return route.fulfill({ status: 202, json: { sent: true, handedOff: true, to: b.to, test: b.test, attachments: [] } });
   });
   await page.goto("/tracker-migration/fixture#followup");
-  await page.getByRole("tab", { name: /Compose email/ }).click();
+  await page.getByRole("tab", { name: "Email", exact: true }).click();
   const compose = page.getByRole("region", { name: "Compose e-mail" });
   await compose.getByRole("combobox", { name: "Supplier", exact: true }).selectOption("Fixture Seals");
   await expect(compose.locator(".trk-recipients dd").first()).toHaveText("rina@seals.example.invalid");
@@ -417,7 +416,7 @@ test("WhatsApp blast: Directory numbers, one by one, log never claims delivery",
   });
   await page.addInitScript(() => { (window as unknown as { __opened: string[] }).__opened = []; window.open = ((u: string) => { (window as unknown as { __opened: string[] }).__opened.push(u); return {} as Window; }) as typeof window.open; });
   await page.goto("/tracker-migration/fixture#followup");
-  await page.getByRole("tab", { name: /WhatsApp blast/ }).click();
+  await page.getByRole("tab", { name: "WhatsApp", exact: true }).click();
   const wa = page.getByRole("region", { name: "WhatsApp blast" });
   const table = wa.getByRole("table", { name: "WhatsApp recipients" });
   await wa.getByLabel("Parts to include").selectOption("notdone");

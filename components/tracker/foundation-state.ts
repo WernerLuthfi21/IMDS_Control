@@ -1,4 +1,5 @@
 "use client";
+import type { TrackerScope } from "@/lib/tracker/shared-master";
 import { useEffect, useState } from "react";
 import { TRACKER_THEME_KEY, normalizeTrackerTheme, resolveTrackerTheme, type TrackerTheme } from "@/lib/tracker/theme";
 export const trackerViews = [
@@ -52,4 +53,19 @@ export function useTrackerTheme(enabled: boolean) {
   }
 
   return { preference, setPreference, toggle: () => setPreference(document.documentElement.dataset.trackerTheme === "dark" ? "light" : "dark") };
+}
+
+/** Link to the legacy Tracker view with the React scope (supplier composer etc.). */
+export function legacyLink(
+  view: TrackerView,
+  scope: TrackerScope,
+  extra: Record<string, string> = {},
+) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...scope, ...extra }))
+    if (value) params.set(key, value);
+  if (params.size) params.set("from", "tracker-migration");
+  return (
+    "/imds-tracker" + (params.size ? "?" + params.toString() : "") + "#" + view
+  );
 }

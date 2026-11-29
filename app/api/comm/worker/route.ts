@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { SupabaseStore } from "@/lib/comm/supabase-store";
 import { dueSlots } from "@/lib/comm/schedule";
 import { planRun, workOnce } from "@/lib/comm/outbox";
-import { waModeFor, whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
+import { emailProvider, waModeFor, whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
 import { syncImdsContacts } from "@/lib/comm/imds-sync";
 import type { Campaign } from "@/lib/comm/types";
 
@@ -23,9 +23,10 @@ export async function GET(request: NextRequest) {
   if (request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   const db = createAdminClient();
   if (!db) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
-  // On when COMM_WORKER_ENABLED=1, or as soon as a WA Relay is paired from the Campaigns page.
+  // On when COMM_WORKER_ENABLED=1, or as soon as a WA Relay is paired from Follow-up & Campaigns.
   const mode = await waModeFor(db);
-  if (!workerEnabled() && mode !== "relay") return NextResponse.json({ off: true, note: "No WhatsApp relay paired and COMM_WORKER_ENABLED is not 1; nothing ran." });
+  const mail = emailProvider();
+  if (!workerEnabled() && mode !== "relay" && !mail) return NextResponse.json({ off: true, note: "No WhatsApp relay paired, no e-mail flow and COMM_WORKER_ENABLED is not 1; nothing ran." });
   const store = new SupabaseStore(db), now = new Date(), planned: unknown[] = [];
   const { data: active, error } = await db.from("comm_campaigns").select("id,purpose").eq("status", "active").limit(200);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -44,7 +45,9 @@ export async function GET(request: NextRequest) {
   // Relay mode: the bot on the owner's PC claims and sends through /api/comm/relay; the worker only plans.
   const provider = mode === "cloud" ? whatsappProvider() : null;
   const report = provider
-    ? await workOnce(store, provider, { now: () => new Date(), leaseMs: 120_000, batch: 50, maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), fileBytes: (f) => store.fileBytes(f), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" })
+    ? await workOnce(store, provider, { channel: "whatsapp", now: () => new Date(), leaseMs: 120_000, batch: 50, maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), fileBytes: (f) => store.fileBytes(f), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" })
     : { note: mode === "relay" ? "Relay mode: the WA Relay bot sends the queued jobs." : "No WhatsApp sender configured: jobs stay queued.", expiredToUnknown: await store.expireHandedOff(now.toISOString()) };
-  return NextResponse.json({ imds, planned, report }, { headers: { "Cache-Control": "no-store" } });
+  // E-mail campaigns go to the Power Automate flow (HTTP 202 = handed off, not delivered).
+  const email = mail ? await workOnce(store, mail, { channel: "email", now: () => new Date(), leaseMs: 120_000, batch: 40, maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), fileBytes: (f) => store.fileBytes(f), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" }) : null;
+  return NextResponse.json({ imds, planned, report, email }, { headers: { "Cache-Control": "no-store" } });
 }

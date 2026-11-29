@@ -1,4 +1,4 @@
-// IMDS WA Relay — WhatsApp sender for the IMDS web app (Campaigns & auto WhatsApp).
+// IMDS WA Relay — WhatsApp sender for the IMDS web app (Follow-up & Campaigns).
 // Links a dedicated WhatsApp number by QR (like WhatsApp Web), then asks the web app for the next approved, consented
 // message, sends it with human-like pacing, and reports the result. Consent, opt-out, approval, quiet hours, files and
 // caps are checked by the web app right before it hands a message over.
@@ -45,7 +45,7 @@ const bump = () => { if (state.day !== today()) state = { day: today(), sent: 0 
 async function api(action, body = {}) {
   const r = await fetch(cfg.url + "/api/comm/relay", { method: "POST", headers: { Authorization: "Bearer " + cfg.token, "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401) { log("This relay was removed on the Campaigns page (or the token is wrong). Stopping."); process.exit(3); }
+  if (r.status === 401) { log("This relay was removed on Follow-up & Campaigns (or the token is wrong). Stopping."); process.exit(3); }
   if (!r.ok) throw new Error(`${action}: ${j.error || "HTTP " + r.status}`);
   return j;
 }
@@ -61,7 +61,7 @@ async function connect() {
   sock.ev.on("creds.update", saveCreds);
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
     if (qr) {
-      log("Scan the QR on the Campaigns page (or this one) in WhatsApp → Linked devices → Link a device:");
+      log("Scan the QR on Follow-up & Campaigns (or this one) in WhatsApp → Linked devices → Link a device:");
       require("qrcode-terminal").generate(qr, { small: true });
       api("qr", { qr }).catch((e) => log("qr:", e.message));
     }

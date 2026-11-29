@@ -78,13 +78,15 @@ describe("modification after approval", () => {
     s.revisions.set(rev2.id, rev2); c.revisionId = rev2.id;
     expect(() => approve(c, rev2, "approver@x", T0.toISOString())).toThrow("must be approved first");
   });
-  it("the author cannot approve their own revision; WhatsApp needs the provider's approval of that revision", () => {
+  it("the sender approves (owner decision 2026-11-29); the official WhatsApp API still needs the provider's approval of that revision", () => {
     const { c, rev } = setup({ channel: "whatsapp", rev: { provider: { name: "training_reminder_v2", status: "pending" } } });
     expect(() => approve(c, rev, "author@x", T0.toISOString())).toThrow(/pending at the provider/);
     rev.provider = { name: "training_reminder_v2", status: "rejected", reason: "Variable at the start" };
     expect(() => approve(c, rev, "approver@x", T0.toISOString())).toThrow("rejected at the provider: Variable at the start");
     rev.provider = { name: "training_reminder_v2", status: "approved" };
-    expect(() => approve(c, rev, "author@x", T0.toISOString())).toThrow("second person");
+    expect(approve(c, rev, "author@x", T0.toISOString()).by).toBe("author@x");
+    rev.provider = { name: "training_reminder_v2", status: "pending" };
+    expect(approve(c, rev, "author@x", T0.toISOString(), { providerCheck: false }).by).toBe("author@x"); // free text through the relay
   });
 });
 
@@ -100,13 +102,15 @@ describe("consent", () => {
     const p1 = [...s.jobs.values()].find((j) => j.contactId === "p1")!;
     expect(p1).toMatchObject({ status: "skipped", reason: "Rina withdrew consent for whatsapp (training-invitation)." });
   });
-  it("consent for e-mail or for another purpose does not count", async () => {
+  it("no recorded consent is needed (owner decision 2026-11-29); a withdrawal for this channel and purpose still blocks, one for another purpose does not", async () => {
     const { s, c, rev } = setup({ channel: "whatsapp" });
-    s.consentList = s.consentList.filter((x) => x.channel === "email").concat({ contactId: "p2", channel: "whatsapp", purpose: "imds-followup", grantedAt: "2026-11-01T00:00:00Z", source: "x", evidence: "x" });
+    s.consentList = [{ contactId: "p2", channel: "whatsapp", purpose: "imds-followup", grantedAt: "2026-11-01T00:00:00Z", source: "x", evidence: "x", revokedAt: "2026-11-02T00:00:00Z" },
+      { contactId: "p1", channel: "whatsapp", purpose: c.purpose, grantedAt: "2026-11-01T00:00:00Z", source: "x", evidence: "x", revokedAt: "2026-11-02T00:00:00Z" }];
     activate(c, rev);
     const plan = await planRun(s, c.id, "2026-12-02T02:00:00.000Z", T0, values);
-    expect(plan.queued).toBe(0);
-    expect(plan.skipped.filter((x) => x.code === "NO_CONSENT")).toHaveLength(2);
+    expect(plan.skipped.find((x) => x.contactId === "p1")?.code).toBe("OPTED_OUT");
+    expect(plan.skipped.some((x) => x.contactId === "p2")).toBe(false);
+    expect(plan.skipped.some((x) => x.code === "NO_CONSENT" as string)).toBe(false);
   });
 });
 

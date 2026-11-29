@@ -1,7 +1,7 @@
 import type { Channel, Content, FileRef } from "../types";
 import type { Rendered } from "../render";
 
-export type SendRequest = { idempotencyKey: string; channel: Channel; to: string; sender: string; content: Content; rendered: Rendered; language: string; providerTemplate?: string; files: (FileRef & { bytes?: Uint8Array })[] };
+export type SendRequest = { idempotencyKey: string; purpose?: string; channel: Channel; to: string; sender: string; content: Content; rendered: Rendered; language: string; providerTemplate?: string; files: (FileRef & { bytes?: Uint8Array })[] };
 /** accepted: the provider took it (message id). rejected: the provider refused it, nothing was sent.
  *  error_before_send: the request never left (DNS, connection refused, local validation) → safe to retry.
  *  timeout_after_send: the request may have reached the provider → UNKNOWN, never retried blindly. */

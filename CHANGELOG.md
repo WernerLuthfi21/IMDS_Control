@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-11-30 · Follow-up & Campaigns: one simple system for Tracker, Judgement and Custom
+
+- New `/follow-up` hub (sidebar: Follow-up & Campaigns; `/communications` redirects here): scope Tracker · Judgement · Custom (yellow), then Who needs follow-up · Email · WhatsApp · Templates, and for Email / WhatsApp Manual (blue) or Automate (green). Tracker → Follow-up uses the same hub.
+- Automate is one flow: 1 Sender (Power Automate status / WA Relay setup with QR) · 2 Recipients · 3 Message & drag-and-drop files · 4 Send test to me → Blast now → Schedule (once or weekly), with "Your automations" (counts, pause, resume, stop).
+- Manual: Outlook draft (.eml with the files attached) per recipient, or the WhatsApp chat opened with the text filled in. Judgement drafts are recorded as supplier follow-ups.
+- One template editor everywhere (click-to-insert fields, live preview, defaults per scope, reset to default); settings key `outreach_templates`.
+- `/api/comm` action `quick-send`; e-mail campaigns through the Power Automate flow (`lib/comm/providers/power-automate-email.ts`); worker sends e-mail jobs when the flow is set.
+- Owner decision 2026-11-29: no recorded consent and no second approver for sending; opt-out (STOP, withdrawn consent, suppression) still blocks. Migration `20261130010000_comm_single_approver.sql`.
+- Tracker automation: "Send test to me" (one real e-mail of the run, marked [TEST]).
+- Removed: Communications studio (campaign / consent editor), old Supplier Follow-up page, WhatsApp drafts with consent checkbox.
+
 ## 2026-11-29 · One-click WA Relay setup from the browser
 
 - *Campaigns & auto WhatsApp* → **WhatsApp relay** tab: 3 steps (download installer, run it, scan the QR shown on the page), then live status (number masked, sent today / cap, last seen) and **Remove**.

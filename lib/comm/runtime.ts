@@ -1,5 +1,6 @@
 import { mediaUploader, WhatsAppCloudProvider } from "./providers/whatsapp-cloud";
 import type { Provider } from "./providers/types";
+import { PowerAutomateEmailProvider } from "./providers/power-automate-email";
 
 /** Server-only provider selection. Nothing is live unless the owner sets all of these (Vercel env, never NEXT_PUBLIC_):
  *  COMM_WORKER_ENABLED=1, COMM_WA_ENABLED=1, COMM_WA_TOKEN, COMM_WA_PHONE_NUMBER_ID (and COMM_WA_APP_SECRET +
@@ -26,4 +27,18 @@ export async function waModeFor(db: import("@supabase/supabase-js").SupabaseClie
   if (m !== "off") return m;
   const { hasRelay } = await import("./relay-store");
   return (await hasRelay(db)) ? "relay" : "off";
+}
+
+/** E-mail sender for campaigns: the Power Automate supplier e-mail flow (POWER_AUTOMATE_EMAIL_URL, server-only). */
+export function emailProvider(): Provider | null {
+  const url = process.env.POWER_AUTOMATE_EMAIL_URL?.trim();
+  if (!url || !/^https:\/\//.test(url)) return null;
+  return new PowerAutomateEmailProvider({ url, secret: process.env.POWER_AUTOMATE_SECRET?.trim() || null, timeoutMs: 20_000,
+    source: (r) => scopeOfPurpose(r.purpose) });
+}
+/** "outreach-tracker-…" / "imds-followup" → tracker; "outreach-judgement-…" → judgement; anything else → custom. */
+export function scopeOfPurpose(purpose?: string): "tracker" | "judgement" | "custom" {
+  const p = String(purpose || "");
+  if (p.startsWith("outreach-tracker") || p.startsWith("imds")) return "tracker";
+  return p.startsWith("outreach-judgement") ? "judgement" : "custom";
 }

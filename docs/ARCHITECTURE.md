@@ -16,7 +16,7 @@
 | Judgement: Judge table (Miko, decks per Error Type, piles To Judge / Waiting TMA / Judged, auto-judge panel), All cases, G-CATS Detail for TMA | `/judgement` | `components/judgement-workspace.tsx`, `lib/judgement/*` |
 | Daily G-CATS Update (import, preview, commit, SharePoint fetch) | `/daily-update` | `components/import-workbook.tsx`, `app/api/imports/*` |
 | Supplier Pre-check / Self-check | `/supplier-precheck` | `components/supplier-selfcheck.tsx`, `app/api/self-check/*`, `app/api/prechecks/*` |
-| Supplier Follow-up and Power Automate panel | `/follow-up` | `lib/followup/*`, `app/api/automation/*` |
+| Follow-up & Campaigns (Tracker · Judgement · Custom) | `/follow-up` (Tracker → Follow-up uses the same hub) | `components/outreach/*`, `lib/outreach/*`, `lib/comm/quick.ts`, `lib/followup/*`, `app/api/automation/*`, `app/api/comm` |
 | Substance References (CAS / GADSL / TSZ) | `/substances` | `lib/reference-data.ts`, `lib/cas.ts` |
 | Judgement Rules: flow charts + error types & sources | `/rules` | `components/flow-library.tsx`, `lib/judgement/flows.ts` |
 | Settings (account, judgement, tracker, team & access, system) | `/settings` | `components/settings-tabs.tsx` |
@@ -84,7 +84,7 @@ must create accounts or accept the Excel reverse sync.
 Vercel (web) + Supabase (data). `Dockerfile` / `docker-compose.yml` package the web app only for future self-hosting;
 a Supabase-compatible Auth / PostgreSQL / Storage endpoint is still needed. Setup steps: `docs/PANDUAN_SETUP_LENGKAP_ID.md`.
 
-## Communication foundation (`lib/comm`, `/communications`)
+## Communication foundation (`lib/comm`, used by Follow-up & Campaigns)
 
 A channel- and provider-independent layer that the Tracker and other modules can call. IMDS is the first integration
 (`lib/comm/imds.ts`); a training invitation works without any IMDS data.
@@ -93,12 +93,14 @@ A channel- and provider-independent layer that the Tracker and other modules can
 | --- | --- | --- |
 | Domain | `lib/comm/types.ts` | Campaign, versioned template revision, contact, consent (channel + purpose), file version, run → job → attempt. |
 | Render and validation | `lib/comm/render.ts` | `{key}` for e-mail, `{{n}}` + parameter map for WhatsApp; required variables name field and recipient. |
-| Approval | `lib/comm/approval.ts` | Hashes template, audience, files, schedule + limits, values and channel separately, so the UI can say what changed. Author ≠ approver. WhatsApp needs the provider's approval of the same revision. |
-| Eligibility | `lib/comm/eligibility.ts` | Consent per channel and purpose, opt-out, suppression, cross-channel cooldown, caps, cost cap. Runs when queuing and again right before dispatch. |
+| Approval | `lib/comm/approval.ts` | Hashes template, audience, files, schedule + limits, values and channel separately, so the UI can say what changed. The sender approves (owner decision 2026-11-29). The official WhatsApp API needs the provider's approval of the same revision. |
+| Eligibility | `lib/comm/eligibility.ts` | No recorded consent needed; opt-out (withdrawn consent, STOP suppression) blocks; cross-channel cooldown, caps, cost cap. Runs when queuing and again right before dispatch. |
 | Schedule | `lib/comm/schedule.ts` | Once, recurring, or relative to a campaign value (H-1); IANA time zone, quiet hours, skip dates; missed slots are reported, not sent late. |
 | Outbox and worker | `lib/comm/outbox.ts`, `store.ts`, `supabase-store.ts` | Unique run per campaign + slot, stable idempotency key, atomic claim with a fencing token (`comm_claim_jobs`), hand-off recorded before the request, UNKNOWN for ambiguous results, no blind retry. |
 | Providers | `lib/comm/providers/*` | Adapter interface; `MockProvider` for tests; `WhatsAppCloudProvider` (Cloud API, Graph version pinned by `COMM_WA_GRAPH_VERSION`, default v23.0, contract-tested with a stubbed fetch only). |
 | Webhooks | `lib/comm/webhook.ts`, `app/api/comm/webhooks/whatsapp` | `X-Hub-Signature-256` over the raw body; dedup on message id + status; forward-only status (read implies delivered). |
-| API and UI | `app/api/comm`, `app/api/comm/worker`, `components/comm/comm-studio.tsx` | Templates with revisions, compare and restore; campaigns with preview per recipient; contacts and consent; files; activity with status basis. |
+| Quick send | `lib/comm/quick.ts`, `/api/comm` action `quick-send` | Message + recipients (or every IMDS supplier) → approved, active campaign; test (only to me), blast now (planned at once, e-mail handed to Power Automate in the same request) or schedule (once / weekly). |
+| E-mail provider | `lib/comm/providers/power-automate-email.ts` | The supplier e-mail flow (payload v2); 202 = handed off. |
+| API and UI | `app/api/comm`, `app/api/comm/worker`, `components/outreach/*` | Hub: scope (Tracker / Judgement / Custom) → Who needs follow-up · Email · WhatsApp · Templates → Manual or Automate (sender, recipients, message & drag-and-drop files, test → blast → schedule, your automations). Templates: settings key `outreach_templates` (`lib/outreach/templates.ts`); Tracker e-mail templates stay in `followup_config`. |
 
 Schema: `supabase/migrations/20261129010000_communication_foundation.sql` (additive; rollback = drop the `comm_*` objects).

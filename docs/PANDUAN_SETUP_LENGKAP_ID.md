@@ -277,65 +277,42 @@ Cara kerja: `vercel.json` berisi 24 cron harian (satu per jam; paket Hobby hanya
 - Kenapa tidak terkirim otomatis: pengiriman otomatis resmi (WhatsApp Cloud API) berbayar per pesan, dan library tidak resmi (Baileys / whatsapp-web.js) melanggar ketentuan WhatsApp sehingga nomor bisa diblokir. Mode ini gratis dan aman, satu klik per pesan.
 - Log bersama mencatat "chat opened", "sent by hand", "skipped" — bukan "delivered". Supplier yang di-WA dalam 3 hari terakhir tidak dipilih otomatis.
 
-## 6g. Mengaktifkan WhatsApp auto-blast (resmi, Communications)
+## 6g. Follow-up & Campaigns (satu menu untuk Tracker, Judgement, Custom)
 
-WA blast manual (Follow-up → WhatsApp) gratis tapi tiap pesan dikirim dengan tangan. Auto-blast mengirim sendiri sesuai jadwal lewat **WhatsApp Business Platform Cloud API (resmi Meta)**. Biayanya per pesan template, dan setiap penerima harus sudah memberi consent.
+Sidebar → **Follow-up & Campaigns** (`/follow-up`). Tracker → Follow-up memakai tampilan yang sama (khusus scope Tracker).
 
-1. **Database:** jalankan `supabase/migrations/20261129010000_communication_foundation.sql` sekali di SQL editor Supabase.
-2. **Akun Meta:**
-   - business.facebook.com → buat WhatsApp Business Account (WABA) dan tambahkan nomor pengirim. Nomor ini tidak boleh sedang dipakai di aplikasi WhatsApp biasa.
-   - Isi metode pembayaran di WABA.
-   - Buat *System User* dengan izin `whatsapp_business_messaging` dan `whatsapp_business_management`, lalu buat token permanen.
-3. **Template:** di WhatsApp Manager buat template kategori *Utility*, bahasa `id`. Contoh: `imds_followup_v1`, body `Bapak/Ibu {{1}}, data IMDS {{2}} untuk {{3}} part belum kami terima: {{4}}. Mohon submit paling lambat {{5}}. Terima kasih, TMMIN ME.` Header boleh *Document* (PDF). Tunggu status **Approved**.
-4. **Vercel → Settings → Environment Variables (Production)**, lalu redeploy:
-   - `COMM_WA_ENABLED=1`, `COMM_WORKER_ENABLED=1`
-   - `COMM_WA_TOKEN` (token System User), `COMM_WA_PHONE_NUMBER_ID` (dari WhatsApp Manager → API Setup)
-   - `COMM_WA_APP_SECRET` (App Dashboard → Basic), `COMM_WA_VERIFY_TOKEN` (teks bebas buatan sendiri)
-   - `CRON_SECRET` (sudah dipakai follow-up otomatis)
-   - opsional `COMM_WA_GRAPH_VERSION=v23.0`
-5. **Webhook:** App Dashboard → WhatsApp → Configuration → Callback URL `https://imds-gcats-control.vercel.app/api/comm/webhooks/whatsapp`, Verify token = `COMM_WA_VERIFY_TOKEN`. Subscribe ke field `messages`. Status *sent / delivered / read / failed* masuk dari sini.
-6. **Di aplikasi → Campaigns & auto WhatsApp:**
-   1. **Contacts & consent → Import IMDS suppliers** (supplier dengan part outstanding plus nomor WA dari Directory).
-   2. Centang supplier yang sudah setuju dihubungi lewat WA → **Record consent**. Channel WhatsApp, purpose `imds-followup`, sumber dan bukti wajib diisi, misalnya notulen kick-off. Keanggotaan grup WA tidak dihitung sebagai consent.
-   3. **Templates → New template**: channel WhatsApp, purpose `imds-followup`, body sama persis dengan template Meta, parameter berurutan `name, supplier, count, partlist, deadline`. Save, lalu **orang kedua** menekan Approve.
-   4. Admin → **Provider status…** → nama template Meta + `approved`.
-   5. **Campaigns → New campaign**: channel WhatsApp, revision tadi, centang supplier, jadwal (mis. recurring hari 1 jam 9), batas harian dan cost cap. Lalu **Preview per recipient** → Save → **orang kedua** Approve → admin **Activate schedule**.
-7. **Cara kerja:**
-   - Cron memanggil `/api/comm/worker` setiap jam (menit ±35, Vercel Hobby). Sebelum kirim, daftar part tiap supplier diperbarui, lalu consent, opt-out, jam tenang, batas, dan file diperiksa ulang.
-   - Status bisa dilihat di **Activity**. Pesan yang hasilnya tidak pasti ditandai *Needs operator (unknown)* dan tidak dikirim ulang otomatis.
-8. **Darurat:** set `COMM_EMERGENCY_STOP=1` (lalu redeploy), atau Pause / Stop di kampanye.
+1. **Pilih untuk apa:** **Tracker** (submission IMDS), **Judgement** (record G-CATS), atau **Custom** (tombol kuning: pesan bebas, tidak terikat IMDS).
+2. **Pilih menu:** *Who needs follow-up* · *Email* · *WhatsApp* · *Templates* (Custom tanpa *Who needs follow-up*).
+3. **Email / WhatsApp → pilih cara:**
+   - **Manual** (biru): aplikasi menyiapkan pesan, Anda yang menekan Send. Email = file Outlook draft (.eml) per penerima dengan lampiran sudah terpasang; WhatsApp = chat terbuka dengan teks terisi.
+   - **Automate** (hijau): satu alur 4 langkah: 1 Sender (status + setup) · 2 Recipients · 3 Message & files (template, field klik-sisip, preview, drag & drop file) · 4 Send.
+4. **Tombol kirim (selalu berurutan dan berwarna sama):** **Send test to me** (outline, hanya ke Anda) → **Blast now** (hijau, langsung ke semua penerima) → **Schedule** (ungu, sekali pada tanggal/jam tertentu atau tiap minggu). Semua yang terkirim/terjadwal muncul di **Your automations** dengan hitungan terkirim / menunggu / gagal, plus Pause / Resume / Stop.
+5. **Default per scope:**
+   - Tracker: penerima = semua supplier dengan part belum submit / rejected; email otomatis membawa PDF supplier + Excel part list + file standar; WhatsApp membawa daftar part masing-masing.
+   - Judgement: pilih record sekali di *Who needs follow-up* (email PIC dan nomor WA dari Directory terisi otomatis, nomor bisa diketik), lalu **E-mail them** / **WhatsApp them**. Outlook draft dicatat sebagai follow-up record.
+   - Custom: ketik penerima satu per baris (`Nama, alamat`), tulis pesan, drop file.
+6. **Consent tidak perlu dicatat** (keputusan owner 2026-11-29) dan orang yang menekan Send/Schedule adalah approver-nya. Opt-out tetap dihormati: siapa pun yang membalas **STOP** di WhatsApp tidak dikirimi lagi.
+7. **Sekali saja di Supabase:** jalankan migration `20261129010000`, `20261129020000`, `20261129030000`, dan `20261130010000_comm_single_approver.sql`.
+8. **Email otomatis** memakai flow Power Automate yang sama (`POWER_AUTOMATE_EMAIL_URL`, `POWER_AUTOMATE_SECRET`, payload v2, `source` = tracker / judgement / custom). "Sent" di aplikasi berarti diserahkan ke flow (HTTP 202), bukan bukti diterima.
+9. **Darurat:** Stop di *Your automations*, **Remove** sender WhatsApp, atau `COMM_EMERGENCY_STOP=1` di Vercel.
 
-## 6h. WhatsApp auto-blast GRATIS lewat WA Relay (bot di PC)
+Catatan: WhatsApp Cloud API resmi (berbayar Meta) tetap didukung lewat env `COMM_WA_ENABLED=1`, `COMM_WA_TOKEN`, `COMM_WA_PHONE_NUMBER_ID`, `COMM_WA_APP_SECRET`, `COMM_WA_VERIFY_TOKEN` dan webhook `/api/comm/webhooks/whatsapp`, tetapi hanya untuk template yang sudah di-approve Meta. Blast teks bebas memakai WA Relay (6h).
 
-Tanpa biaya Meta. Sebuah bot kecil (`tools/wa-relay`) berjalan di PC kantor, login ke **nomor WhatsApp khusus** lewat QR (seperti WhatsApp Web), lalu mengirim antrean dari halaman *Campaigns & auto WhatsApp*. Aplikasi tetap memeriksa consent, opt-out, approval, jam tenang, file, dan batas harian sesaat sebelum menyerahkan setiap pesan ke bot.
+## 6h. WhatsApp otomatis GRATIS: WA Relay (bot di PC)
 
-> Risiko: ini klien WhatsApp tidak resmi (Baileys). WhatsApp bisa membatasi atau memblokir nomor yang mengirim otomatis.
-> - Pakai nomor khusus (bukan nomor pribadi atau nomor utama kantor).
-> - Mulai dengan batas rendah (≤ 20–40 per hari).
-> - Kirim hanya ke supplier yang sudah setuju.
-> - Pastikan dulu boleh menurut kebijakan IT.
+Bot kecil (`tools/wa-relay`) berjalan di PC kantor, login ke **nomor WhatsApp khusus** lewat QR (seperti WhatsApp Web), lalu mengirim pesan dari Follow-up & Campaigns. Aplikasi memeriksa opt-out, file, dan batas sesaat sebelum menyerahkan tiap pesan ke bot.
 
-1. **Database (sekali):** jalankan migration `20261129010000_communication_foundation.sql`, `20261129020000_comm_claim_by_channel.sql`, dan `20261129030000_comm_relays.sql` di Supabase SQL editor. Pastikan `CRON_SECRET` sudah ada di Vercel. Tidak perlu token atau env lain: worker otomatis aktif begitu ada relay yang dipasang.
-2. **Pasang di PC (3 langkah, dari browser):**
-   1. Buka *Campaigns & auto WhatsApp* → tab **WhatsApp relay** → **Set up WhatsApp relay** (admin). Browser mengunduh `setup-imds-wa-relay.cmd` (Windows) atau `.sh` (macOS/Linux). File ini berisi kunci relay: jangan dibagikan.
-   2. Di PC yang selalu menyala, klik dua kali file itu. Kalau Windows memperingatkan, pilih *More info → Run anyway*. Installer memasang Node.js portabel bila belum ada, mengunduh bot dari aplikasi, memasang library, membuat shortcut di Startup (bot otomatis jalan tiap PC log on), lalu menjalankan bot. Sekitar 2 menit.
-   3. QR muncul **di halaman itu** dalam ±1 menit. Di HP nomor khusus: WhatsApp → *Perangkat tertaut* → *Tautkan perangkat* → scan. Status berubah menjadi **Connected** (nomor tersamar, terkirim hari ini / batas).
+> Risiko: klien WhatsApp tidak resmi (Baileys). WhatsApp bisa membatasi atau memblokir nomor yang mengirim otomatis. Pakai nomor khusus (bukan nomor pribadi / nomor utama kantor), batas harian rendah (bawaan 40), dan pastikan boleh menurut kebijakan IT.
 
-   Pasang ulang atau pindah PC: tekan **Set up another PC**, lalu **Remove** relay lama (bot lama langsung berhenti). Folder bot: `%LOCALAPPDATA%\IMDS-WA-Relay` (Windows) atau `~/.imds-wa-relay`; log ada di `relay.log` dan pengaturan (batas harian 40, jam kerja 08–17) di `.env`.
-3. **Cara lama tetap bisa:** salin `tools/wa-relay`, isi `.env` dengan `RELAY_TOKEN` = `COMM_WA_RELAY_TOKEN` (env Vercel, ≥ 24 karakter, plus `COMM_WORKER_ENABLED=1`), lalu `npm install && npm start`.
-4. **Uji dulu tanpa kirim:** di folder bot jalankan `npm run dry-run`. Bot hanya mencetak pesan yang *akan* dikirim. Job yang diambil saat dry-run ikut tercatat "sent", jadi pakai kampanye uji.
-5. **Di aplikasi:**
-   1. Buka *Campaigns & auto WhatsApp*. Status atas harus menampilkan **WhatsApp relay connected**.
-   2. Contacts & consent → **Import IMDS suppliers** → centang yang setuju → **Record consent** (channel WhatsApp, purpose `imds-followup`).
-   3. Templates → template WhatsApp bebas teks (tidak perlu approval Meta), parameter `name, supplier, count, partlist, deadline`. Orang kedua menekan Approve.
-   4. Campaigns → buat kampanye → Preview → orang kedua menekan Approve → admin menekan **Activate schedule**.
-6. **Cara kerja:**
-   - Worker menyusun antrean tiap jam.
-   - Bot mengambil 1 pesan, mengecek nomor terdaftar di WhatsApp, mengetik lalu mengirim teks + PDF, dan menunggu 25–75 detik acak sebelum pesan berikutnya.
-   - Bot hanya kirim pada jam kerja (`WORK_HOURS`) dan maksimal `DAILY_CAP` per hari.
-   - Status *sent / delivered / read* masuk ke **Activity**.
-   - Supplier yang membalas **STOP** otomatis tidak dikirimi lagi.
-7. **Berhenti:** **Remove** relay di tab WhatsApp relay, tutup jendela bot, atau *Pause/Stop* kampanye, atau `COMM_EMERGENCY_STOP=1` di Vercel.
+**Pasang (3 langkah, dari browser):** Follow-up & Campaigns → WhatsApp → **Automate** → langkah 1 *Sender*:
+1. **Set up WhatsApp sender** (admin) → browser mengunduh `setup-imds-wa-relay.cmd` (Windows) atau `.sh`. File ini berisi kunci relay: jangan dibagikan.
+2. Klik dua kali file itu di PC yang selalu menyala (Windows: *More info → Run anyway*). Installer memasang Node.js portabel bila perlu, mengunduh bot, memasang library, membuat shortcut Startup, lalu menjalankan bot. ±2 menit.
+3. QR muncul di halaman itu. Di HP nomor khusus: WhatsApp → *Perangkat tertaut* → *Tautkan perangkat* → scan. Status menjadi **Connected**.
+
+- Pindah PC: **Set up another PC**, lalu **Remove** relay lama (bot lama langsung berhenti).
+- Folder bot: `%LOCALAPPDATA%\IMDS-WA-Relay` (Windows) atau `~/.imds-wa-relay`; log di `relay.log`, pengaturan (batas harian 40, jam kerja 08–17, jeda 25–75 detik) di `.env`.
+- Uji tanpa kirim: di folder bot `npm run dry-run` (job yang diambil tercatat "sent", pakai pesan uji).
+- Cara lama tetap bisa: `RELAY_TOKEN` = `COMM_WA_RELAY_TOKEN` (env Vercel, ≥ 24 karakter) di `.env`, lalu `npm install && npm start`.
 
 ## 7. Flow B: Excel Master → website (edit manual di Excel)
 
