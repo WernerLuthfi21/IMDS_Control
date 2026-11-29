@@ -6,6 +6,24 @@
 - React Follow-up: native e-mail composer (Directory recipients, CC roles, buyer, files, Test / Outlook draft / Send through the existing contract) and WhatsApp blast sharing `private/whatsapp-core.js` with the legacy page.
 - Parity register in docs/TRACKER-MIGRATION-FOUNDATION.md. The canonical route is unchanged.
 
+## 2026-11-29 · Communication foundation
+
+- New `/communications` workspace and `lib/comm`:
+  - versioned templates with compare and restore;
+  - campaigns with audience, values, H-1 / recurring / one-off schedules, quiet hours, caps and a cost cap;
+  - preview per recipient;
+  - four-eyes approval bound to template, audience, files, schedule and values;
+  - consent per channel and purpose;
+  - file versions with owner checks.
+- Persistent outbox and worker (`/api/comm/worker`, off unless `COMM_WORKER_ENABLED=1`):
+  - unique runs and idempotency keys, atomic claims with fencing tokens;
+  - UNKNOWN for ambiguous results, re-checks right before dispatch.
+- WhatsApp Business Platform Cloud API adapter (official) and signed webhook (`/api/comm/webhooks/whatsapp`). Contract-tested with stubs only; no credentials, no live sends.
+- Migration `20261129010000_communication_foundation.sql` (additive).
+## 2026-11-29 · Miko 3D
+
+- Judgement: Miko is now the rigged 3D model (`public/miko/miko.glb`, 4 clips) in the Auto-judge card and Miko's judgement table. Mood picks the clip (Idle, LookAround, TailWag), the head follows the pointer, a tap waves. The SVG Miko stays as the loading, no-WebGL and error fallback; reduced motion draws one resting frame; animation pauses off screen.
+- three.js, @react-three/fiber and @react-three/drei load only on the client, in a separate chunk. CSP `connect-src` allows `blob:` so the textures embedded in the model can be read.
 ## 2026-11-29
 
 ### Part status by hand and WhatsApp blast (Tracker)
