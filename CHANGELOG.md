@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-29 · One-click WA Relay setup from the browser
+
+- *Campaigns & auto WhatsApp* → **WhatsApp relay** tab: 3 steps (download installer, run it, scan the QR shown on the page), then live status (number masked, sent today / cap, last seen) and **Remove**.
+- `create-relay` (admin) issues a per-relay token embedded in a Windows `.cmd` (portable Node.js if missing, Startup shortcut) or a macOS/Linux `.sh` (`@reboot` crontab); only the SHA-256 hash is stored (`comm_relays`, migration `20261129030000`).
+- `/api/comm/relay`: `GET ?file=` serves the bot files to a paired relay; `qr` action shows the pairing QR in the app; heartbeat updates the relay row; revoked relays get 401 and the bot exits.
+- The worker runs automatically once a relay is paired (no env token needed); `COMM_WA_RELAY_TOKEN` still works.
+
 ## 2026-11-29 · Free WhatsApp auto-blast through the WA Relay
 
 - `tools/wa-relay`: a small Node bot (Baileys 6.7.24, pinned) on the owner's PC.

@@ -9,7 +9,10 @@ import { can, type CommAction } from "@/lib/comm/permissions";
 import { CAPS } from "@/lib/comm/providers/types";
 import { missingVariables, render, undefinedPlaceholders, valuesFor, waPlaceholderProblems } from "@/lib/comm/render";
 import { slotsBetween } from "@/lib/comm/schedule";
-import { waMode, whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
+import { waModeFor, whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { hashToken, newRelayToken } from "@/lib/comm/relay-store";
+import { unixInstaller, windowsInstaller } from "@/lib/comm/relay-installer";
 import type { Campaign, Consent, Contact, FileRef, TemplateRevision } from "@/lib/comm/types";
 
 export const runtime = "nodejs";
@@ -55,7 +58,7 @@ export async function GET() {
     const revs = revisions.map(revisionOf);
     const camps = campaigns.map((r) => { const c = campaignOf(r), rev = revs.find((x) => x.id === c.revisionId); return { ...c, changed: rev ? changedSinceApproval(c, rev) : ["template missing"] }; });
     return NextResponse.json({ role: auth.role, me: auth.userId, can: Object.fromEntries((["compose", "approve", "schedule", "send", "stop", "audit", "consent"] as CommAction[]).map((a) => [a, can(auth.role, a)])),
-      templates, revisions: revs, campaigns: camps, contacts: contacts.map(contactOf), consents, files, jobs, caps: CAPS, provider: { whatsapp: Boolean(whatsappProvider()), worker: workerEnabled(), mode: waMode(), relay: await relayHeartbeat(db) } }, { headers: { "Cache-Control": "private, no-store" } });
+      templates, revisions: revs, campaigns: camps, contacts: contacts.map(contactOf), consents, files, jobs, caps: CAPS, provider: { whatsapp: Boolean(whatsappProvider()), worker: workerEnabled(), ...(await relayInfo(auth.role)) } }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
     if (/does not exist|schema cache/i.test(m)) return NextResponse.json({ tableMissing: true, error: "Run supabase/migrations/20261129010000_communication_foundation.sql first." }, { status: 503 });
@@ -63,9 +66,18 @@ export async function GET() {
   }
 }
 
-async function relayHeartbeat(db: Db) {
-  const { data } = await db.from("audit_events").select("created_at,metadata").eq("action", "COMM_RELAY_HEARTBEAT").order("created_at", { ascending: false }).limit(1);
-  return data?.[0] ? { at: String(data[0].created_at), ...(data[0].metadata as Record<string, unknown>) } : null;
+/** Paired relays for the Campaigns page; the pairing QR only for admins and only while fresh (≤ 60 s). */
+async function relayInfo(role: string | null) {
+  const admin = createAdminClient();
+  if (!admin) return { mode: "off" as const, relay: null, relays: [] };
+  const mode = await waModeFor(admin);
+  const { data } = await admin.from("comm_relays").select("id,name,created_at,last_seen_at,connected,number_masked,sent_today,daily_cap,version,qr,qr_at").is("revoked_at", null).order("created_at", { ascending: false }).limit(10);
+  const now = Date.now();
+  const relays = (data || []).map((r) => ({ id: String(r.id), name: String(r.name), createdAt: String(r.created_at), lastSeen: r.last_seen_at ? String(r.last_seen_at) : null, connected: Boolean(r.connected),
+    number: r.number_masked ? String(r.number_masked) : "", sentToday: Number(r.sent_today) || 0, dailyCap: Number(r.daily_cap) || 0, version: r.version ? String(r.version) : "",
+    qr: role === "admin" && r.qr && r.qr_at && now - Date.parse(String(r.qr_at)) < 60_000 ? String(r.qr) : null }));
+  const live = relays.find((r) => r.connected) || relays[0];
+  return { mode, relays, relay: live ? { at: live.lastSeen || live.createdAt, connected: live.connected, number: live.number, sentToday: live.sentToday, dailyCap: live.dailyCap } : null };
 }
 
 type Body = Row & { action?: string };
@@ -176,7 +188,7 @@ export async function POST(request: NextRequest) {
         let patch: Row = {};
         if (b.action === "approve-campaign") {
           if (c.createdBy === auth.userId) return bad("A second person must approve the campaign.", 409);
-          try { patch = { approval: approve(c, rev, auth.userId, now, { providerCheck: waMode() !== "relay" }), status: "approved" }; } catch (e) { return bad(e instanceof Error ? e.message : String(e), 409); }
+          try { patch = { approval: approve(c, rev, auth.userId, now, { providerCheck: (createAdminClient() ? await waModeFor(createAdminClient()!) : "off") !== "relay" }), status: "approved" }; } catch (e) { return bad(e instanceof Error ? e.message : String(e), 409); }
         } else if (b.action === "activate" || b.action === "resume") {
           const changed = changedSinceApproval(c, rev);
           if (changed.length) return bad("Changed since approval: " + changed.join(", ") + ". Approve again.", 409);
@@ -189,6 +201,21 @@ export async function POST(request: NextRequest) {
         if (error) return bad(error.message);
         await audit(db, auth.userId, "CAMPAIGN_" + String(b.action).toUpperCase().replace("-", "_"), c.id, { parts: b.action === "approve-campaign" ? Object.keys(approvalParts(c, rev)) : undefined });
         return NextResponse.json({ ok: true, status: patch.status });
+      }
+      case "create-relay": case "revoke-relay": {
+        if (auth.role !== "admin") return bad("Only an admin can set up or remove the WhatsApp relay.", 403);
+        const admin = createAdminClient(); if (!admin) return bad("SUPABASE_SERVICE_ROLE_KEY is not set on the server.", 503);
+        if (b.action === "revoke-relay") {
+          const { error } = await admin.from("comm_relays").update({ revoked_at: now, connected: false, qr: null }).eq("id", String(b.id));
+          if (error) return bad(error.message); await audit(db, auth.userId, "RELAY_REVOKED", String(b.id), {}); return NextResponse.json({ ok: true });
+        }
+        const token = newRelayToken();
+        const { data, error } = await admin.from("comm_relays").insert({ name: String(b.name || "WA Relay").slice(0, 60), token_hash: hashToken(token), created_by: auth.userId }).select("id").single();
+        if (error) return bad(/does not exist|schema cache/i.test(error.message) ? "Run supabase/migrations/20261129030000_comm_relays.sql first." : error.message);
+        await audit(db, auth.userId, "RELAY_CREATED", String(data.id), {});
+        const origin = request.nextUrl.origin;
+        // The token exists only inside these files (stored hashed): download one and keep it private.
+        return NextResponse.json({ id: data.id, windows: windowsInstaller(origin, token), unix: unixInstaller(origin, token) }, { headers: { "Cache-Control": "no-store" } });
       }
       case "import-imds": {
         // Suppliers with outstanding IMDS parts → contacts (WhatsApp number from the Directory). Consent is not created.

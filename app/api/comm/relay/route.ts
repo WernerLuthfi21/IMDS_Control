@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SupabaseStore } from "@/lib/comm/supabase-store";
 import { applyStatus, emptyReport, prepareBatch, recordOutcome } from "@/lib/comm/outbox";
-import { isOptOut, RELAY_CAPS, relayAuthorized, relayText, toSendResult, type RelayOutcome } from "@/lib/comm/relay";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { isOptOut, RELAY_CAPS, relayText, toSendResult, type RelayOutcome } from "@/lib/comm/relay";
+import { findRelay } from "@/lib/comm/relay-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,14 +20,27 @@ export const maxDuration = 60;
  *   status    → delivered / read receipts from WhatsApp
  *   optout    → a recipient replied STOP: suppressed for WhatsApp from now on
  *   heartbeat → shown on the Campaigns page ("Relay connected · last seen")
+ *   qr        → the pairing QR, shown on the Campaigns page to admins (expires after a minute)
+ * GET ?file=index.mjs|package.json|package-lock.json → the bot itself, for the one-click installer.
  */
+const FILES = new Set(["index.mjs", "package.json", "package-lock.json"]);
+export async function GET(request: NextRequest) {
+  const db = createAdminClient();
+  if (!db) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
+  if (!(await findRelay(db, request.headers.get("authorization")))) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  const f = request.nextUrl.searchParams.get("file") || "";
+  if (!FILES.has(f)) return NextResponse.json({ error: "Unknown file." }, { status: 404 });
+  const body = await readFile(join(process.cwd(), "tools", "wa-relay", f));
+  return new NextResponse(body, { headers: { "Content-Type": f.endsWith(".mjs") ? "text/javascript; charset=utf-8" : "application/json", "Cache-Control": "no-store" } });
+}
 const opts = { now: () => new Date(), leaseMs: 45 * 60_000, maxAttempts: 3, backoffMs: (n: number) => Math.min(3600_000, 5 * 60_000 * 2 ** (n - 1)), channel: "whatsapp" as const };
 
 export async function POST(request: NextRequest) {
-  if (!relayAuthorized(request.headers.get("authorization"), process.env.COMM_WA_RELAY_TOKEN)) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
-  if (process.env.COMM_EMERGENCY_STOP === "1") return NextResponse.json({ items: [], stopped: true });
   const db = createAdminClient();
   if (!db) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
+  const relay = await findRelay(db, request.headers.get("authorization"));
+  if (!relay) return NextResponse.json({ error: "Unauthorized: this relay was removed or the token is wrong." }, { status: 401 });
+  if (process.env.COMM_EMERGENCY_STOP === "1") return NextResponse.json({ items: [], stopped: true });
   const store = new SupabaseStore(db), b = (await request.json().catch(() => ({}))) as Record<string, unknown>, rep = emptyReport();
   try {
     switch (b.action) {
@@ -57,7 +73,14 @@ export async function POST(request: NextRequest) {
         await db.from("audit_events").insert({ actor_id: null, action: "COMM_WA_OPT_OUT", entity_type: "comm", entity_id: null, metadata: { contacts: (people || []).length } });
         return NextResponse.json({ suppressed: Math.max(1, (people || []).length) });
       }
+      case "qr": {
+        if (!relay.id) return NextResponse.json({ ok: true });
+        await db.from("comm_relays").update({ qr: String(b.qr || "").slice(0, 2000) || null, qr_at: new Date().toISOString(), connected: false, last_seen_at: new Date().toISOString() }).eq("id", relay.id);
+        return NextResponse.json({ ok: true });
+      }
       case "heartbeat": {
+        if (relay.id) await db.from("comm_relays").update({ last_seen_at: new Date().toISOString(), connected: Boolean(b.connected), qr: b.connected ? null : undefined,
+          number_masked: String(b.number || "").replace(/\d(?=\d{3})/g, "•") || null, sent_today: Number(b.sentToday) || 0, daily_cap: Number(b.dailyCap) || 0, version: String(b.version || "") }).eq("id", relay.id);
         await db.from("audit_events").insert({ actor_id: null, action: "COMM_RELAY_HEARTBEAT", entity_type: "comm", entity_id: null,
           metadata: { connected: Boolean(b.connected), number: String(b.number || "").replace(/\d(?=\d{3})/g, "•"), sentToday: Number(b.sentToday) || 0, dailyCap: Number(b.dailyCap) || 0, version: String(b.version || "") } });
         return NextResponse.json({ ok: true });

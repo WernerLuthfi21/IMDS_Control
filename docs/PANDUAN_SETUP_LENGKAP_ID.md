@@ -315,23 +315,15 @@ Tanpa biaya Meta. Sebuah bot kecil (`tools/wa-relay`) berjalan di PC kantor, log
 > - Kirim hanya ke supplier yang sudah setuju.
 > - Pastikan dulu boleh menurut kebijakan IT.
 
-1. **Database:** jalankan migration `20261129010000_communication_foundation.sql` lalu `20261129020000_comm_claim_by_channel.sql` di Supabase SQL editor.
-2. **Vercel → Environment Variables (Production)**, lalu redeploy:
-   - `COMM_WA_RELAY_TOKEN` = teks acak minimal 24 karakter (rahasia, jangan dibagikan);
-   - `COMM_WORKER_ENABLED=1`;
-   - `CRON_SECRET` (sudah ada).
+1. **Database (sekali):** jalankan migration `20261129010000_communication_foundation.sql`, `20261129020000_comm_claim_by_channel.sql`, dan `20261129030000_comm_relays.sql` di Supabase SQL editor. Pastikan `CRON_SECRET` sudah ada di Vercel. Tidak perlu token atau env lain: worker otomatis aktif begitu ada relay yang dipasang.
+2. **Pasang di PC (3 langkah, dari browser):**
+   1. Buka *Campaigns & auto WhatsApp* → tab **WhatsApp relay** → **Set up WhatsApp relay** (admin). Browser mengunduh `setup-imds-wa-relay.cmd` (Windows) atau `.sh` (macOS/Linux). File ini berisi kunci relay: jangan dibagikan.
+   2. Di PC yang selalu menyala, klik dua kali file itu. Kalau Windows memperingatkan, pilih *More info → Run anyway*. Installer memasang Node.js portabel bila belum ada, mengunduh bot dari aplikasi, memasang library, membuat shortcut di Startup (bot otomatis jalan tiap PC log on), lalu menjalankan bot. Sekitar 2 menit.
+   3. QR muncul **di halaman itu** dalam ±1 menit. Di HP nomor khusus: WhatsApp → *Perangkat tertaut* → *Tautkan perangkat* → scan. Status berubah menjadi **Connected** (nomor tersamar, terkirim hari ini / batas).
 
-   Jangan set `COMM_WA_ENABLED`, karena mode relay dipakai otomatis.
-3. **PC (Windows), sekali saja:**
-   1. Pasang Node.js 20+ dari nodejs.org.
-   2. Salin folder `tools/wa-relay` dari repo ke PC.
-   3. Buka Command Prompt di folder itu dan jalankan `copy .env.example .env`.
-   4. Isi `RELAY_TOKEN` di `.env` dengan nilai yang sama dengan `COMM_WA_RELAY_TOKEN`.
-   5. Jalankan `npm install` lalu `npm start`.
-   6. Di HP nomor khusus: WhatsApp → *Perangkat tertaut* → *Tautkan perangkat* → scan QR yang muncul.
-   7. Biarkan jendela tetap terbuka. Sesi tersimpan di folder `auth`, jadi tidak perlu scan ulang.
-   8. Agar bot jalan otomatis saat PC menyala: Task Scheduler → *Create Basic Task* → saat log on → program `cmd`, argumen `/c cd /d C:\path\wa-relay && npm start`.
-4. **Uji dulu tanpa kirim:** `npm run dry-run`. Bot hanya mencetak pesan yang *akan* dikirim. Catatan: job yang diambil saat dry-run ikut tercatat sebagai "sent", jadi jalankan dry-run sebelum kampanye diaktifkan, atau pakai kampanye uji.
+   Pasang ulang atau pindah PC: tekan **Set up another PC**, lalu **Remove** relay lama (bot lama langsung berhenti). Folder bot: `%LOCALAPPDATA%\IMDS-WA-Relay` (Windows) atau `~/.imds-wa-relay`; log ada di `relay.log` dan pengaturan (batas harian 40, jam kerja 08–17) di `.env`.
+3. **Cara lama tetap bisa:** salin `tools/wa-relay`, isi `.env` dengan `RELAY_TOKEN` = `COMM_WA_RELAY_TOKEN` (env Vercel, ≥ 24 karakter, plus `COMM_WORKER_ENABLED=1`), lalu `npm install && npm start`.
+4. **Uji dulu tanpa kirim:** di folder bot jalankan `npm run dry-run`. Bot hanya mencetak pesan yang *akan* dikirim. Job yang diambil saat dry-run ikut tercatat "sent", jadi pakai kampanye uji.
 5. **Di aplikasi:**
    1. Buka *Campaigns & auto WhatsApp*. Status atas harus menampilkan **WhatsApp relay connected**.
    2. Contacts & consent → **Import IMDS suppliers** → centang yang setuju → **Record consent** (channel WhatsApp, purpose `imds-followup`).
@@ -343,7 +335,7 @@ Tanpa biaya Meta. Sebuah bot kecil (`tools/wa-relay`) berjalan di PC kantor, log
    - Bot hanya kirim pada jam kerja (`WORK_HOURS`) dan maksimal `DAILY_CAP` per hari.
    - Status *sent / delivered / read* masuk ke **Activity**.
    - Supplier yang membalas **STOP** otomatis tidak dikirimi lagi.
-7. **Berhenti:** tutup jendela bot, atau *Pause/Stop* kampanye, atau `COMM_EMERGENCY_STOP=1` di Vercel.
+7. **Berhenti:** **Remove** relay di tab WhatsApp relay, tutup jendela bot, atau *Pause/Stop* kampanye, atau `COMM_EMERGENCY_STOP=1` di Vercel.
 
 ## 7. Flow B: Excel Master → website (edit manual di Excel)
 

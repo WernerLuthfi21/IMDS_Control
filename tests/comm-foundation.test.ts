@@ -342,3 +342,23 @@ describe("WhatsApp relay (free path, SYNTHETIC)", () => {
     expect(approve(c, rev, "approver@x", T0.toISOString(), { providerCheck: false }).hash).toMatch(/^[0-9a-f]{64}$/);
   });
 });
+
+describe("one-click relay setup (SYNTHETIC)", () => {
+  it("creates a long random token and stores only its hash", async () => {
+    const { newRelayToken, hashToken } = await import("@/lib/comm/relay-store");
+    const a = newRelayToken(), b = newRelayToken();
+    expect(a).not.toBe(b); expect(a.length).toBeGreaterThanOrEqual(40);
+    expect(hashToken(a)).toMatch(/^[0-9a-f]{64}$/); expect(hashToken(a)).not.toContain(a);
+  });
+  it("builds a Windows installer that runs its own PowerShell part and a macOS/Linux script", async () => {
+    const { windowsInstaller, unixInstaller, NODE_VERSION } = await import("@/lib/comm/relay-installer");
+    const w = windowsInstaller("https://app.example.invalid", "tok'en-123456789012345678901234");
+    expect(w.startsWith("@echo off\r\n")).toBe(true);
+    expect(w).toContain("#PS'+'START"); expect(w.split("#PSSTART").length).toBe(2);
+    expect(w).toContain("$Token = 'tok''en-123456789012345678901234'"); // quotes escaped for PowerShell
+    expect(w).toContain(`node-v${NODE_VERSION}-win-x64.zip`);
+    expect(w).toContain("/api/comm/relay?file=$f"); expect(w).toContain("npm.cmd') ci --omit=dev"); expect(w).toContain("GetFolderPath('Startup')");
+    const u = unixInstaller("https://app.example.invalid", "abc");
+    expect(u).toContain("URL='https://app.example.invalid'"); expect(u).toContain("npm ci --omit=dev"); expect(u).toContain("@reboot");
+  });
+});
