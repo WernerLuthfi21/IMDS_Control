@@ -1,7 +1,7 @@
 /**
  * One-click installers generated in the browser flow. They carry the app URL and a fresh relay token, install a
  * portable Node.js when none (≥ 20) is present, download the bot from the app, set it to start at log-on, and start it.
- * The QR to scan then appears on the Campaigns page.
+ * The QR to scan then appears in Follow-up & Campaigns → WhatsApp → Automate.
  */
 export const NODE_VERSION = "22.12.0";
 const q = (s: string) => s.replace(/'/g, "''"); // PowerShell single-quoted string
@@ -46,7 +46,7 @@ $w = New-Object -ComObject WScript.Shell; $s = $w.CreateShortcut($lnk); $s.Targe
 Start-Process $start
 Write-Host ''
 Write-Host 'Done. The relay starts now and every time you log on.' -ForegroundColor Green
-Write-Host 'Go back to the Campaigns page in the browser and scan the QR with the WhatsApp phone.'
+Write-Host 'Go back to Follow-up & Campaigns → WhatsApp → Automate in the browser and scan the QR with the WhatsApp phone.'
 Start-Sleep -Seconds 8
 `;
   return `@echo off\r\nrem IMDS WA Relay one-click setup (Windows). Double-click to install; it contains your relay token, keep it private.\r\npowershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText('%~f0'); $i=$s.IndexOf('#PS'+'START'); Invoke-Expression $s.Substring($i)"\r\nif errorlevel 1 pause\r\nexit /b\r\n#PSSTART\r\n${ps.replace(/\n/g, "\r\n")}`;
@@ -67,6 +67,6 @@ npm ci --omit=dev --no-audit --no-fund
 pkill -f "$DIR/index.mjs" 2>/dev/null || true
 (crontab -l 2>/dev/null | grep -v imds-wa-relay; echo "@reboot cd $DIR && node $DIR/index.mjs >> $DIR/relay.log 2>&1 # imds-wa-relay") | crontab - 2>/dev/null || true
 nohup node "$DIR/index.mjs" >> "$DIR/relay.log" 2>&1 &
-echo "Done. Go back to the Campaigns page and scan the QR with the WhatsApp phone."
+echo "Done. Go back to Follow-up & Campaigns → WhatsApp → Automate and scan the QR with the WhatsApp phone."
 `;
 }

@@ -6,7 +6,8 @@
 export type EmlAttachment = { name: string; contentType: string; contentBytes: string };
 export type EmlInput = { to: string[]; cc: string[]; subject: string; body: string; attachments?: EmlAttachment[]; date?: Date; html?: string };
 
-const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
+// Works in the browser too (Custom → Email → Manual builds the .eml locally).
+const b64 = (s: string) => typeof Buffer !== "undefined" ? Buffer.from(s, "utf8").toString("base64") : btoa(Array.from(new TextEncoder().encode(s), (c) => String.fromCharCode(c)).join(""));
 const wrap = (s: string) => s.replace(/.{1,76}/g, "$&\r\n").trimEnd();
 /** RFC 2047 encoded-word for non-ASCII headers. */
 export function encodeHeader(value: string): string {

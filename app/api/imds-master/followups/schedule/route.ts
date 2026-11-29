@@ -8,7 +8,8 @@ import { noticeTo, sendNotice, summarize } from "@/lib/followup/automation-notic
 import { listLibrary } from "@/lib/followup/library";
 import { TEAM } from "@/lib/followup/render";
 import { buildEml, emlFileName } from "@/lib/followup/eml";
-import { toHtml } from "@/lib/followup/payload";
+import { buildSupplierEmailPayload, toHtml } from "@/lib/followup/payload";
+import { flowConfig, postToFlow } from "@/lib/automation/flow";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ export async function GET() {
  * {action:"preview", automation}            what the next run would send, with every e-mail's text (nothing is sent)
  * {action:"draft", automation, supplier}     that e-mail as an Outlook draft (.eml) with its real attachments
  * {action:"notice-test", automation}         sends the reminder now, only to the TMMIN PIC(s) of the automation
+ * {action:"sample-to-me", automation}     one real e-mail of the run, only to the signed-in user ([TEST])
  * {action:"run-now", id}                     sends the SAVED automation now (admin / preparer)
  * Preview, draft and notice-test may use the automation on screen (not saved yet).
  */
@@ -73,6 +75,21 @@ export async function POST(request: NextRequest) {
       const eml = buildEml({ to: d.plan.to, cc: d.plan.cc, subject: d.plan.subject, body: d.plan.body || "", attachments: d.attachments, html: toHtml(d.plan.body || "", ctx.cfg.font) });
       if (Buffer.byteLength(eml) > 4_000_000) return NextResponse.json({ error: "This draft is larger than 4 MB to download. The automation itself can still send it (limit 10 MB)." }, { status: 413 });
       return NextResponse.json({ fileName: emlFileName(d.plan.supplier), eml: Buffer.from(eml, "utf8").toString("base64"), attachments: d.attachments.map((x) => ({ name: x.name, size: Math.floor(x.contentBytes.length * 3 / 4) })) });
+    }
+    if (action === "sample-to-me") {
+      // One real e-mail of this run (first supplier, real attachments) sent only to the signed-in user, marked [TEST].
+      const preview = await runAutomation(supabase, a, { now: runAt, dryRun: true, actorId: auth.userId, slot: wibSlot(runAt).key }, ctx);
+      const first = preview.planned.find((p) => !p.skip);
+      if (!first) return NextResponse.json({ error: "Nobody would receive this run, so there is no sample to send." }, { status: 404 });
+      const d = await draftFor(ctx, a, first.supplier, runAt);
+      const cfg = flowConfig();
+      if (!d) return NextResponse.json({ error: "That e-mail is not in this run." }, { status: 404 });
+      if (!cfg.emailUrl) return NextResponse.json({ error: "The Power Automate e-mail flow is not set (POWER_AUTOMATE_EMAIL_URL). Use Outlook draft meanwhile." }, { status: 409 });
+      if (!auth.email) return NextResponse.json({ error: "Your account has no e-mail address." }, { status: 400 });
+      const payload = buildSupplierEmailPayload({ source: "tracker", supplierCode: d.plan.code, supplierName: d.plan.supplier, to: [auth.email], cc: [], subject: "[TEST] " + d.plan.subject, body: d.plan.body || "", attachments: d.attachments, metadata: { partCount: d.plan.parts, projects: [], items: d.plan.parts }, font: ctx.cfg.font });
+      const r = await postToFlow(cfg.emailUrl, cfg.secret, payload);
+      await supabase.from("audit_events").insert({ actor_id: auth.userId, action: "IMDS_FOLLOWUP_SAMPLE_TO_ME", entity_type: "imds_tracker_schedule", metadata: { automation: a.id, supplier: first.supplier, ok: r.ok } });
+      return NextResponse.json({ ok: r.ok, to: auth.email, supplier: first.supplier, error: r.error, note: r.handedOff ? "Handed off to the flow (HTTP 202); check your inbox in a minute." : undefined }, { status: r.ok ? 200 : 502 });
     }
     if (action === "notice-test") {
       const preview = await runAutomation(supabase, a, { now: runAt, dryRun: true, actorId: auth.userId, slot: wibSlot(runAt).key }, ctx);

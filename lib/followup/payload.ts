@@ -9,7 +9,7 @@ export type Sender = { name: string; email: string };
 export type SupplierEmailPayload = {
   type: "supplier_email";
   version: 2;
-  source: "tracker" | "judgement";
+  source: "tracker" | "judgement" | "custom";
   followupId: string;
   logId: string;
   supplierCode: string;

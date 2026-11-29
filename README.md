@@ -23,7 +23,7 @@ Live: <https://imds-gcats-control.vercel.app> (Vercel) · data: Supabase project
   rows not coded yet, Download Date + `No.` (the same value the code will have). Website edits are never overwritten.
 - **Supplier Pre-check / Self-check**: the supplier checks a file before Toyota does; the app predicts which G-CATS
   checks will fire (WARP, ELV, prohibited substance, mass).
-- **Supplier Follow-up**: one e-mail contract for Judgement and Tracker, sent through Power Automate.
+- **Follow-up & Campaigns** (`/follow-up`): one system for Tracker, Judgement and Custom messages — e-mail or WhatsApp, Manual (you press Send) or Automate (test → blast now → schedule), drag-and-drop files, shared templates.
 - **Judgement Rules**: every implemented flow drawn as a flow chart, plus Error Types and sources.
 - **Substance References**: CAS → GADSL 2026 V1 / TSZ Appendix 3–6.
 - **IMDS Tracker** (`/imds-tracker`): models, parts, MD System status, supplier follow-up.

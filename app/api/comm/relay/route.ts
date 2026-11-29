@@ -14,13 +14,13 @@ export const maxDuration = 60;
 /**
  * WhatsApp relay API (free path). The IMDS WA Relay bot (tools/wa-relay) runs on the owner's PC, linked to a normal
  * WhatsApp number by QR, and calls this with `Authorization: Bearer $COMM_WA_RELAY_TOKEN`:
- *   claim     → jobs that passed every check right now (consent, opt-out, approval, quiet hours, files), already
+ *   claim     → jobs that passed every check right now (opt-out, approval, quiet hours, files), already
  *               recorded as handed off; long lease so slow, human-like pacing never re-sends
  *   result    → sent / not_on_whatsapp / failed_before_send / unknown (fenced on the claim token)
  *   status    → delivered / read receipts from WhatsApp
  *   optout    → a recipient replied STOP: suppressed for WhatsApp from now on
- *   heartbeat → shown on the Campaigns page ("Relay connected · last seen")
- *   qr        → the pairing QR, shown on the Campaigns page to admins (expires after a minute)
+ *   heartbeat → shown on Follow-up & Campaigns ("Relay connected · last seen")
+ *   qr        → the pairing QR, shown on Follow-up & Campaigns to admins (expires after a minute)
  * GET ?file=index.mjs|package.json|package-lock.json → the bot itself, for the one-click installer.
  */
 const FILES = new Set(["index.mjs", "package.json", "package-lock.json"]);

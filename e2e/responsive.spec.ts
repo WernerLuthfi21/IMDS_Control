@@ -54,7 +54,7 @@ async function measure(page: Page) {
 }
 
 const pages = [
-  "/judgement/fixture", "/communications", "/follow-up", "/settings", "/rules", "/supplier-precheck",
+  "/judgement/fixture", "/follow-up", "/settings", "/rules", "/supplier-precheck",
   ...["overview", "models", "suppliers", "followup", "check", "directory", "reports", "history", "settings"].map((v) => "/tracker-migration/fixture#" + v),
   ...["overview", "suppliers", "followup", "settings"].map((v) => "/imds-tracker#" + v),
 ];
@@ -91,10 +91,10 @@ for (const w of [360, 768, 1280]) test(`open drawers, menus and tabs fit at ${w}
   await page.screenshot({ path: info.outputPath(`drawer-menu-${w}.png`) });
   await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
   await page.goto("/tracker-migration/fixture#followup");
-  for (const tab of [/Compose email/, /WhatsApp blast/, /Automatic/, /Templates & rules/, /Attachments/]) { await page.getByRole("tab", { name: tab }).click(); await check("follow-up " + tab.source); }
+  for (const tab of ["Email", "WhatsApp"]) for (const mode of [/Manual/, /Automate/]) { await page.getByRole("tab", { name: tab, exact: true }).click(); await page.getByRole("radio", { name: mode }).click(); await check(`follow-up ${tab} ${mode.source}`); }
+  await page.getByRole("tab", { name: "Templates", exact: true }).click(); await check("follow-up templates");
   await page.screenshot({ path: info.outputPath(`whatsapp-${w}.png`), fullPage: true });
-  await page.goto("/communications");
-  for (const tab of [/Campaigns/, /Templates/, /Contacts/, /Files/, /Activity/]) { await page.getByRole("tab", { name: tab }).click(); await check("communications " + tab.source); }
+  for (const view of ["custom/email/manual", "custom/email/auto", "custom/whatsapp/auto", "judgement/who", "custom/templates"]) { await page.goto("/follow-up#" + view); await page.locator(".ob-body").waitFor(); await check("follow-up & campaigns " + view); }
   await page.goto("/judgement/fixture"); await page.waitForLoadState("networkidle").catch(() => {}); await check("judgement");
   await context.close();
   expect(problems).toEqual([]);

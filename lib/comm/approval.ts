@@ -21,7 +21,7 @@ export function approve(c: Campaign, rev: TemplateRevision, by: string, at: stri
   if (rev.status !== "approved") throw new Error("The template revision must be approved first.");
   // Free text through the relay needs no provider template; the official Cloud API sends only approved templates.
   if (c.channel === "whatsapp" && opts.providerCheck !== false && rev.provider?.status !== "approved") throw new Error(`WhatsApp template “${rev.provider?.name || "?"}” is ${rev.provider?.status || "not submitted"} at the provider${rev.provider?.reason ? ": " + rev.provider.reason : ""}.`);
-  if (rev.createdBy === by) throw new Error("A second person must approve: the author of this revision cannot approve it.");
+  // Owner decision 2026-11-29: the person who presses Send / Schedule is the approver (no second person needed).
   const parts = approvalParts(c, rev);
   return { hash: hashParts(parts), parts, by, at };
 }

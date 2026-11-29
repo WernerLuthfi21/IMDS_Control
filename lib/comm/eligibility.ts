@@ -13,8 +13,11 @@ export function activeConsent(consents: Consent[], contactId: string, channel: C
 export function eligible(i: { contact: Contact; channel: Channel; purpose: Purpose; consents: Consent[]; suppressions: Suppression[]; limits: Limits; usage: Usage; at: Date }): Check {
   const { contact: c, channel, at } = i, address = channel === "email" ? c.email : c.phone;
   if (!address) return { ok: false, code: "NO_ADDRESS", reason: `No ${channel === "email" ? "e-mail address" : "WhatsApp number"} for ${c.name}.` };
-  const revoked = i.consents.some((x) => x.contactId === c.id && x.channel === channel && x.purpose === i.purpose && x.revokedAt && Date.parse(x.revokedAt) <= at.getTime());
-  if (!activeConsent(i.consents, c.id, channel, i.purpose, at)) return { ok: false, code: revoked ? "OPTED_OUT" : "NO_CONSENT", reason: revoked ? `${c.name} withdrew consent for ${channel} (${i.purpose}).` : `No recorded consent from ${c.name} for ${channel} (${i.purpose}).` };
+  // Owner decision 2026-11-29: sending needs no recorded consent. An opt-out (a withdrawn consent record, a STOP
+  // reply → suppression) always blocks, and a newer consent record lifts an older withdrawal.
+  const mine = i.consents.filter((x) => x.contactId === c.id && x.channel === channel && x.purpose === i.purpose && Date.parse(x.grantedAt) <= at.getTime())
+    .sort((a, b) => Date.parse(b.grantedAt) - Date.parse(a.grantedAt));
+  if (mine[0]?.revokedAt && Date.parse(mine[0].revokedAt) <= at.getTime()) return { ok: false, code: "OPTED_OUT", reason: `${c.name} withdrew consent for ${channel} (${i.purpose}).` };
   const sup = i.suppressions.find((s) => (s.contactId === c.id || (s.address && s.address.toLowerCase() === address.toLowerCase())) && (!s.channel || s.channel === channel));
   if (sup) return { ok: false, code: "SUPPRESSED", reason: "On the suppression list: " + sup.reason };
   const cool = i.limits.cooldownHours * 3600_000;

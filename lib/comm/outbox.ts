@@ -98,7 +98,7 @@ export async function prepareBatch(store: Store, caps: ReturnType<Provider["capa
     if (!(await finish({ status: "handed_off", attempts: j.attempts + 1 }, "request about to leave"))) continue;
     const vals = valuesFor(p, o.campaignValues ? o.campaignValues(c) : {}), to = (c.channel === "email" ? p.email : p.phone)!;
     out.push({ job: { ...j, attempts: j.attempts + 1 }, token, campaign: c, revision: rev, to, files,
-      request: { idempotencyKey: j.idempotencyKey, channel: c.channel, to, sender: c.sender, content: rev.content, rendered: render(rev.content, vals), language: rev.language, providerTemplate: rev.provider?.name, files } });
+      request: { idempotencyKey: j.idempotencyKey, purpose: c.purpose, channel: c.channel, to, sender: c.sender, content: rev.content, rendered: render(rev.content, vals), language: rev.language, providerTemplate: rev.provider?.name, files } });
   }
   return out;
 }

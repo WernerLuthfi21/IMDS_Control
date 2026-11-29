@@ -129,8 +129,8 @@ Open findings (owner decision, Tracker is approved UI):
 ## Communication foundation
 
 - Roles (`lib/comm/permissions.ts`):
-  - **compose / consent**: admin, preparer, reviewer.
-  - **approve**: admin, reviewer, never the author of the same revision or campaign; the database also enforces this for revisions.
+  - **compose / consent / quick send (test, blast now, schedule)**: admin, preparer, reviewer.
+  - **approve**: admin, reviewer. Owner decision 2026-11-29: the person who presses Send / Schedule is the approver (no second person); migration `20261130010000` replaces the four-eyes check with "approved needs an approver".
   - **schedule**: admin, reviewer.
   - **activate a WhatsApp provider campaign**: admin.
   - **pause / stop**: any composer.
@@ -139,8 +139,10 @@ Open findings (owner decision, Tracker is approved UI):
   - people read and edit drafts;
   - runs, jobs, attempts and events are written only by the service-role worker;
   - `comm_claim_jobs` is executable by `service_role` only.
-- Consent is stored per contact, channel and purpose, with source and evidence. WhatsApp group or community membership is not consent.
-  - Revocation and suppression are checked when queuing and again immediately before dispatch.
+- Consent: owner decision 2026-11-29, sending does not need a recorded consent. Opt-out always wins: a withdrawn consent
+  record, a STOP reply (suppression) or a suppressed address blocks the message; checked when queuing and again
+  immediately before dispatch. Quick sends keep the same outbox guarantees (idempotent jobs, fenced hand-off, UNKNOWN never resent).
+- E-mail campaigns go to the existing Power Automate flow (`POWER_AUTOMATE_EMAIL_URL` + `POWER_AUTOMATE_SECRET`, server-only); HTTP 202 is recorded as "handed off", never "delivered".
 - Files:
   - the type is checked by content (PDF, PNG, JPEG, XLSX), at most 10 MB, with a SHA-256 per version;
   - a personal file names its owner and is refused for anyone else;
