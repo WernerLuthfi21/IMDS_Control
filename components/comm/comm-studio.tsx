@@ -121,12 +121,12 @@ function Templates({ data, reload }: { data: Data; reload: () => Promise<void> }
         <label className="comm-f">Buttons (quick replies, one per line)<textarea className="textarea-field comm-ta" rows={2} value={(c.buttons || []).map((b) => b.text).join("\n")} onChange={(e) => setForm({ ...form, content: { ...c, buttons: e.target.value.split("\n").filter(Boolean).slice(0, 10).map((text) => ({ type: "QUICK_REPLY" as const, text })) } })}/></label>
       </>}
       <fieldset className="comm-fs"><legend>Variables</legend>
-        <table className="register-table"><thead><tr><th scope="col">Key</th><th scope="col">Label</th><th scope="col">Required</th><th scope="col">Sample</th><th scope="col"><span className="sr-only">Remove</span></th></tr></thead><tbody>
+        <div className="comm-tbl"><table className="register-table"><thead><tr><th scope="col">Key</th><th scope="col">Label</th><th scope="col">Required</th><th scope="col">Sample</th><th scope="col"><span className="sr-only">Remove</span></th></tr></thead><tbody>
           {form.variables.map((v, i) => <tr key={i}>{(["key", "label"] as const).map((k) => <td key={k}><input className="field" aria-label={k + " " + (i + 1)} value={v[k]} onChange={(e) => { const n = [...form.variables]; n[i] = { ...v, [k]: k === "key" ? e.target.value.replace(/[^a-z0-9_]/gi, "_").toLowerCase() : e.target.value }; setForm({ ...form, variables: n }); }}/></td>)}
             <td><input type="checkbox" aria-label={"Required " + (i + 1)} checked={v.required} onChange={(e) => { const n = [...form.variables]; n[i] = { ...v, required: e.target.checked }; setForm({ ...form, variables: n }); }}/></td>
             <td><input className="field" aria-label={"Sample " + (i + 1)} value={v.sample} onChange={(e) => { const n = [...form.variables]; n[i] = { ...v, sample: e.target.value }; setForm({ ...form, variables: n }); }}/></td>
             <td><button type="button" className="btn btn-sm" onClick={() => setForm({ ...form, variables: form.variables.filter((_, j) => j !== i) })}>Remove</button></td></tr>)}
-        </tbody></table>
+        </tbody></table></div>
         <button type="button" className="btn btn-sm" onClick={() => setForm({ ...form, variables: [...form.variables, { key: "", label: "", required: true, sample: "" }] })}>+ Variable</button>
       </fieldset>
       <h3>Preview with sample values</h3><pre className="comm-bubble" aria-label="Template preview">{previewText}</pre>
@@ -243,10 +243,10 @@ function Contacts({ data, reload }: { data: Data; reload: () => Promise<void> })
   async function run(body: Record<string, unknown>, ok: string) { try { await call(body); setMsg({ k: "ok", t: ok }); await reload(); } catch (e) { setMsg({ k: "err", t: (e as Error).message }); } }
   return <section className="panel comm-pad" aria-label="Contacts and consent">
     <p className="muted small">Consent is recorded per channel and purpose, with its source and evidence. Membership of a WhatsApp group or community is not consent. Revoked consent stops queued messages before they leave.</p>
-    <div className="table-scroll"><table className="register-table"><thead><tr><th scope="col">Contact</th><th scope="col">E-mail</th><th scope="col">WhatsApp</th><th scope="col">Consent</th></tr></thead><tbody>
+    <div className="table-scroll"><div><table className="register-table"><thead><tr><th scope="col">Contact</th><th scope="col">E-mail</th><th scope="col">WhatsApp</th><th scope="col">Consent</th></tr></thead><tbody>
       {data.contacts.map((p) => <tr key={p.id}><th scope="row">{p.name}<div className="muted small">{p.id}</div></th><td>{p.email || "—"}</td><td>{p.phone ? "+" + p.phone : "—"}</td>
         <td>{data.consents.filter((x) => x.contact_id === p.id).map((x) => <div key={x.id} className="comm-row small"><span className={"status " + (x.revoked_at ? "status-gray" : "status-green")}>{x.channel} · {x.purpose}{x.revoked_at ? " · revoked" : ""}</span><span className="muted">{x.source}</span>{!x.revoked_at && data.can.consent && <button type="button" className="btn btn-sm" onClick={() => void run({ action: "revoke-consent", consentId: x.id }, "Consent revoked.")}>Revoke</button>}</div>)}</td></tr>)}
-    </tbody></table></div>
+    </tbody></table></div></div>
     {data.can.consent && <div className="comm-split2">
       <fieldset className="comm-fs"><legend>Add or update a contact</legend>
         {(["id", "name", "email", "phone"] as const).map((k) => <label key={k} className="comm-f">{({ id: "Id (stable)", name: "Name", email: "E-mail", phone: "WhatsApp (digits, e.g. 62812…)" })[k]}<input className="field" value={c[k]} onChange={(e) => setC({ ...c, [k]: e.target.value })}/></label>)}
@@ -282,10 +282,10 @@ function Files({ data, reload }: { data: Data; reload: () => Promise<void> }) {
       <label className="comm-f">Upload (PDF, PNG, JPEG, XLSX ≤ 10 MB)<input type="file" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f); }}/></label>
     </div>}
     {msg && <p role={msg.k === "err" ? "alert" : "status"} className={msg.k === "err" ? "comm-err" : "comm-ok"}>{msg.t}</p>}
-    <table className="register-table"><thead><tr><th scope="col">File</th><th scope="col">Version</th><th scope="col">Owner</th><th scope="col">Type · size</th><th scope="col">Available</th></tr></thead><tbody>
+    <div className="comm-tbl"><table className="register-table"><thead><tr><th scope="col">File</th><th scope="col">Version</th><th scope="col">Owner</th><th scope="col">Type · size</th><th scope="col">Available</th></tr></thead><tbody>
       {data.files.map((f) => <tr key={f.id + f.version}><th scope="row">{f.name}<div className="muted small">{f.id}</div></th><td>v{f.version}</td><td>{f.owner_contact_id ? data.contacts.find((p) => p.id === f.owner_contact_id)?.name || f.owner_contact_id : "Shared"}</td><td>{f.mime} · {Math.ceil(f.size / 1024)} KB</td>
         <td>{data.can.compose ? <input type="checkbox" aria-label={"Available " + f.name + " v" + f.version} checked={f.available} onChange={(e) => void call({ action: "file-availability", id: f.id, version: f.version, available: e.target.checked }).then(reload, (er) => setMsg({ k: "err", t: (er as Error).message }))}/> : f.available ? "Yes" : "No"}</td></tr>)}
-    </tbody></table>
+    </tbody></table></div>
   </section>;
 }
 
@@ -296,12 +296,12 @@ function Activity({ data }: { data: Data }) {
   return <section className="panel comm-pad" aria-label="Activity">
     <div className="comm-row">{Object.entries(counts).map(([k, n]) => <span key={k} className="status status-gray">{LABEL[k] || k}: {n}</span>)}</div>
     <p className="muted small">“Accepted” means the provider took the message; “Delivered” and “Read” only come from signed provider webhooks. Manual WhatsApp drafts are never counted here.</p>
-    <table className="register-table"><thead><tr><th scope="col">Campaign</th><th scope="col">Contact</th><th scope="col">Status</th><th scope="col">Basis</th><th scope="col">Changed</th></tr></thead><tbody>
+    <div className="comm-tbl"><table className="register-table"><thead><tr><th scope="col">Campaign</th><th scope="col">Contact</th><th scope="col">Status</th><th scope="col">Basis</th><th scope="col">Changed</th></tr></thead><tbody>
       {data.jobs.map((j) => { const last = j.history[j.history.length - 1]; return <tr key={j.id}>
         <td>{data.campaigns.find((c) => c.id === j.campaign_id)?.name || j.campaign_id}</td><td>{data.contacts.find((p) => p.id === j.contact_id)?.name || j.contact_id}</td>
         <td><button type="button" className="text-link" aria-expanded={open === j.id} onClick={() => setOpen(open === j.id ? "" : j.id)}>{LABEL[j.status] || j.status}</button>{j.reason && <div className="muted small">{j.reason}</div>}
           {open === j.id && <ol className="small">{j.history.map((h, i) => <li key={i}>{new Date(h.at).toLocaleString("en-GB")} · {LABEL[h.status] || h.status} · {h.basis}</li>)}</ol>}</td>
         <td className="small">{last?.basis}</td><td>{new Date(j.updated_at).toLocaleString("en-GB")}</td></tr>; })}
-    </tbody></table>
+    </tbody></table></div>
   </section>;
 }

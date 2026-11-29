@@ -161,9 +161,55 @@
   var deepLinked = false;
   function deepLinkOnce() {
     if (deepLinked) return; deepLinked = true;
-    var q = ""; try { q = new URLSearchParams(window.location.search).get("supplier") || ""; } catch (e) { q = ""; }
-    q = q.trim().toUpperCase(); if (!q) return;
-    var hit = (D.records || []).filter(function (r) { return String(r.vendorCode || "").trim().toUpperCase() === q || String(r.company || "").trim().toUpperCase() === q; })[0];
+    var params = new URLSearchParams(window.location.search);
+    var q = (params.get("supplier") || "").trim().toUpperCase();
+    if (params.get("from") === "tracker-migration") {
+      // Preview handoff only. Filters and composer intent reuse the existing
+      // UI handlers; a URL cannot download, send or commit anything.
+      var model = params.get("model"), status = params.get("status"), urgency = params.get("urgency");
+      setFilter({
+        model: model && D.registry.has(model) && M.isVisible(model) ? model : "ALL",
+        status: ["complete", "process", "missing", "rejected"].includes(status) ? status : "ALL",
+        supplier: "ALL",
+        urgency: ["pastdue", "due14", "ontime"].includes(urgency) ? urgency : "ALL",
+        q: params.get("query") || ""
+      });
+      var action = params.get("action");
+      if (action === "recap-email") { window.__imdsEmailRecap(); return; }
+      if (action === "supplier-report") {
+        go("reports");
+        var select = document.getElementById("r-supplier");
+        var option = Array.from(select.options).find(function (item) { return item.value.toUpperCase() === q; });
+        if (option) { select.value = option.value; document.querySelector("[data-action='report-supplier-pdf']")?.focus(); }
+        return;
+      }
+      if (action === "executive-report") {
+        go("reports");
+        window.setTimeout(function () { document.querySelector("#view-reports [data-action='pdf-summary']")?.focus(); }, 120);
+        return;
+      }
+      if (q && action !== "supplier" && action !== "reminder" && action !== "review-draft") {
+        var supplier = D.records.find(function (row) { return row.company.toUpperCase() === q; });
+        if (supplier) setFilter({supplier:supplier.company});
+        return;
+      }
+    }
+    if (!q) return;
+    var hit = (D.records || []).find(function (r) { return String(r.vendorCode || "").trim().toUpperCase() === q || String(r.company || "").trim().toUpperCase() === q; });
+    if (hit && params.get("from") === "tracker-migration" && params.get("action") === "review-draft") {
+      var draft = null;
+      try {
+        draft = JSON.parse(sessionStorage.getItem("imds-tracker-compose-handoff") || "null");
+        sessionStorage.removeItem("imds-tracker-compose-handoff");
+      } catch (_) { /* The original composer remains available. */ }
+      window.__imdsEmailFor(hit.company, draft && draft.kind === "request" ? "request" : "followup",
+        draft && draft.company === hit.company ? draft : null);
+      return;
+    }
+    if (hit && params.get("from") === "tracker-migration" && params.get("action") === "reminder") {
+      window.__imdsEmailFor(hit.company, "followup");
+      return;
+    }
     if (!hit) { try { toast("Supplier " + q + " is not in the Tracker data.", "info"); } catch (e) { /* toast unavailable */ } return; }
     try { go("suppliers"); window.setTimeout(function () { openSupplier(hit.company); }, 120); } catch (e) { /* view not ready; the user can open it from Suppliers */ }
   }
@@ -1089,6 +1135,7 @@
     follow.addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-fmode]"); if (b) setMode(b.getAttribute("data-fmode")); });
 
     libraryView($("fu-lib"), { selected: function () { return S.lib || []; }, onChange: function (ids) { S.lib = ids; persist(); draw(); } });
+    var reviewDraft = null;
     async function boot() {
       try {
         loadLibrary();
@@ -1105,7 +1152,28 @@
           $("fu-testto").value = S.testTo || mailInfo.me || ""; $("fu-limit").value = S.limit; $("fu-pause").value = S.pause; $("fu-stop").checked = S.stop;
           S.ready = true;
         }
+        var handoff = reviewDraft;
+        reviewDraft = null;
+        if (handoff) {
+          S.scope = handoff.working ? "notdone" : "open";
+          S.models = Array.isArray(handoff.models) ? handoff.models.filter(function(k){return M.isVisible(k);}) : [];
+          $("fu-scope").value = S.scope;
+          if (Object.hasOwn(team(), handoff.sender)) $("fu-sender").value = handoff.sender;
+          draw();
+          if (templatesOfKind().some(function(t){return t.id === handoff.template;})) $("fu-template").value = handoff.template;
+        }
         draw();
+        if (handoff) {
+          var group = groups.find(function(g){return g.name === handoff.company;});
+          var currentIds = group && group.parts.map(function(p){return p.masterId;}).filter(Boolean).sort();
+          if (group && JSON.stringify(currentIds) === JSON.stringify(handoff.ids)) {
+            var edits = {};
+            if (typeof handoff.edits?.subject === "string") edits.subject = handoff.edits.subject;
+            if (typeof handoff.edits?.body === "string") edits.body = handoff.edits.body;
+            S.edits[group.key] = edits; S.open = group.key;
+            renderTable();
+          } else toast("The part scope changed. Review the current supplier data before continuing.","info");
+        }
       } catch (e) { $("fu-state").textContent = e.message; }
     }
     onMailConfig(function () { if (S.ready) draw(); });
@@ -1442,7 +1510,8 @@
       await saveBlobFile(zipBlob(files), "IMDS_Outlook_drafts_" + new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()) + ".zip", "Outlook drafts");
     }
 
-    window.__imdsEmailFor = function (company, kind) {
+    window.__imdsEmailFor = function (company, kind, handoff) {
+      reviewDraft = handoff || null;
       S.kind = kind || "followup"; S.only = company || ""; S.models = []; S.open = company || ""; S.selected = {}; S.results = {}; S.edits = {};
       go("followup"); setMode("email");
       if (company) window.setTimeout(function () { var g = groups.filter(function (x) { return x.name === company; })[0]; if (g) { S.selected[g.key] = true; S.open = g.key; renderTable(); } }, 0);

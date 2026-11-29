@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-29 · Tracker migration (PR #92)
+
+- React supplier drawer: status by hand, Actions menu, bulk bar, supplier due dates with Apply to all, Supplier PDF, Export Excel (legacy sheet layout), Add part numbers.
+- React Follow-up: native e-mail composer (Directory recipients, CC roles, buyer, files, Test / Outlook draft / Send through the existing contract) and WhatsApp blast sharing `private/whatsapp-core.js` with the legacy page.
+- Parity register in docs/TRACKER-MIGRATION-FOUNDATION.md. The canonical route is unchanged.
+
 ## 2026-11-29 · Communication foundation
 
 - New `/communications` workspace and `lib/comm`:
@@ -27,6 +33,10 @@
 - Shared log `/api/imds-master/followups/whatsapp` writes `WA_OPENED` / `WA_SENT` / `WA_SKIPPED` to `imds_tracker_followup_logs` with a masked number; the e-mail "recently sent" guard ignores these rows. No migration.
 
 ## 2026-11-26
+
+### Tracker React migration preview
+- Overview and Model Tracker use AppShell and the shared master feed. The violet theme supports Light, Dark and System with the existing three-cube mascot.
+- Preserves the legacy aggregation rules and browser recap format. Supplier editing, source connections, reports and communication continue through the original workflows at the existing Tracker route.
 
 ### Workspace navigation and compact follow-up
 - Tracker Settings: Data source, Models & display, Appearance; searchable model table with sticky headers and direct shortcut from System Settings.
