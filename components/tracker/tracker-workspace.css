@@ -399,3 +399,5 @@
 @media (max-width: 900px) { .trk-compose-grid { grid-template-columns: 1fr; } .trk-wa-table { max-height: none; } }
 .trk-check { display: flex !important; flex-direction: row !important; align-items: center; gap: 8px; text-align: left; }
 .trk-check input[type="checkbox"] { width: auto !important; min-height: 0; flex: none; margin: 0; }
+.trk-fieldset { min-inline-size: 0; min-width: 0; }
+.trk-table-wrap { position: relative; }
