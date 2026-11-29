@@ -1,0 +1,12 @@
+import { WhatsAppCloudProvider } from "./providers/whatsapp-cloud";
+import type { Provider } from "./providers/types";
+
+/** Server-only provider selection. Nothing is live unless the owner sets all of these (Vercel env, never NEXT_PUBLIC_):
+ *  COMM_WORKER_ENABLED=1, COMM_WA_ENABLED=1, COMM_WA_TOKEN, COMM_WA_PHONE_NUMBER_ID (and COMM_WA_APP_SECRET +
+ *  COMM_WA_VERIFY_TOKEN for webhooks). Without them the worker only reconciles and reports. */
+export function whatsappProvider(): Provider | null {
+  const e = process.env;
+  if (e.COMM_WA_ENABLED !== "1" || !e.COMM_WA_TOKEN?.trim() || !e.COMM_WA_PHONE_NUMBER_ID?.trim()) return null;
+  return new WhatsAppCloudProvider({ version: e.COMM_WA_GRAPH_VERSION?.trim() || "v23.0", phoneNumberId: e.COMM_WA_PHONE_NUMBER_ID.trim(), token: e.COMM_WA_TOKEN.trim(), timeoutMs: 15_000 });
+}
+export const workerEnabled = () => process.env.COMM_WORKER_ENABLED === "1";

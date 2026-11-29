@@ -1,0 +1,43 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { SupabaseStore } from "@/lib/comm/supabase-store";
+import { dueSlots } from "@/lib/comm/schedule";
+import { planRun, workOnce } from "@/lib/comm/outbox";
+import { whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
+import type { Campaign } from "@/lib/comm/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+/**
+ * Communication worker (cron, `Authorization: Bearer $CRON_SECRET`). Off unless COMM_WORKER_ENABLED=1.
+ * 1) plans due slots of active campaigns (missed slots are recorded, not sent late); 2) expires crashed hand-offs to
+ * UNKNOWN; 3) claims and dispatches jobs through the configured official provider. Without a provider it plans and
+ * reconciles only. Emergency stop: COMM_EMERGENCY_STOP=1.
+ */
+export async function GET(request: NextRequest) {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret) return NextResponse.json({ error: "CRON_SECRET is not set." }, { status: 503 });
+  if (request.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
+  if (!workerEnabled()) return NextResponse.json({ off: true, note: "COMM_WORKER_ENABLED is not 1; nothing ran." });
+  const db = createAdminClient();
+  if (!db) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
+  const store = new SupabaseStore(db), now = new Date(), planned: unknown[] = [];
+  const { data: active, error } = await db.from("comm_campaigns").select("id").eq("status", "active").limit(200);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  for (const row of active || []) {
+    const c = (await store.campaign(String(row.id))) as Campaign;
+    const { data: last } = await db.from("comm_runs").select("slot").eq("campaign_id", c.id).order("slot", { ascending: false }).limit(1);
+    const from = last?.[0]?.slot ? new Date(Date.parse(String(last[0].slot)) + 1000) : new Date(now.getTime() - 24 * 3600_000);
+    const anchor = c.schedule.kind === "relative" ? c.values?.[c.schedule.to] : undefined;
+    const { due, missed } = dueSlots(c.schedule, from, now, c.limits, 90, anchor);
+    for (const slot of missed) { const r = await store.createRun(c.id, slot, now.toISOString()); if (r) await db.from("comm_runs").update({ outcome: "missed: not sent late" }).eq("id", r.id); }
+    for (const slot of due) { try { planned.push({ campaign: c.id, slot, ...(await planRun(store, c.id, slot, now, c.values || {})) }); } catch (e) { planned.push({ campaign: c.id, slot, error: e instanceof Error ? e.message : String(e) }); } }
+  }
+  const provider = whatsappProvider();
+  const report = provider
+    ? await workOnce(store, provider, { now: () => new Date(), leaseMs: 120_000, batch: 50, maxAttempts: 3, backoffMs: (n) => Math.min(3600_000, 60_000 * 2 ** n), emergencyStop: async () => process.env.COMM_EMERGENCY_STOP === "1" })
+    : { note: "No official provider configured: jobs stay queued.", expiredToUnknown: await store.expireHandedOff(now.toISOString()) };
+  return NextResponse.json({ planned, report }, { headers: { "Cache-Control": "no-store" } });
+}

@@ -1863,6 +1863,23 @@ html[data-theme="dark"] .mt .jc .jx-error{background:var(--red-bg);color:var(--r
 .st-compact>.st-panel{min-width:0}
 .st-nav>button,.pt-tabs>button{min-height:44px}
 @media(max-width:900px){.st-compact>.st-nav{grid-auto-flow:initial;overflow:visible}.st-compact>.st-nav>button{flex:1 1 140px}}
+/* Communications (components/comm) */
+.comm-pad{padding:16px 17px}.comm-state{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.comm-split{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:12px;align-items:start}.comm-split2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:12px}
+.comm-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}.comm-actions{justify-content:flex-start;margin:12px 0}
+.comm-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.comm-item{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.comm-item.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.comm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:10px 0}
+.comm-f{display:flex;flex-direction:column;gap:4px;font-size:var(--text-xs);font-weight:600;color:var(--ink);margin:6px 0}
+.comm-f .field,.comm-f .select-field{width:100%}.comm-ta{height:auto;padding:8px 9px;width:100%;resize:vertical;line-height:1.45}
+.comm-fs{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:10px 0}.comm-fs legend{font-weight:700;font-size:var(--text-sm);padding:0 4px}
+.comm-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:4px 12px}.comm-check{display:flex;gap:8px;align-items:center;font-size:var(--text-sm)}
+.comm-bubble{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:var(--text-sm) var(--font);margin:6px 0}
+.comm-diff{white-space:pre-wrap;font:var(--text-xs) var(--f-mono);border:1px solid var(--line);border-radius:8px;padding:8px;max-height:280px;overflow:auto}.comm-diff .da{background:var(--green-bg);color:var(--green)}.comm-diff .dr{background:var(--red-bg);color:var(--red);text-decoration:line-through}
+.comm-ok{color:var(--green);font-size:var(--text-sm)}.comm-err{color:var(--red);font-size:var(--text-sm)}.comm-status{font-weight:700}
+.comm-rec{border-top:1px solid var(--line);padding:10px 0}.comm-rec h3{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+@media(max-width:900px){.comm-split{grid-template-columns:1fr}}
 
 /* Miko 3D (components/miko): the canvas fills the box; the SVG Miko shows underneath until the model is ready. */
 .miko-3d{position:relative;display:inline-block;vertical-align:middle;flex:none}

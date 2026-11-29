@@ -1,0 +1,226 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getAuthContext } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { approve, approvalParts, changedSinceApproval } from "@/lib/comm/approval";
+import { activeConsent, estimateCost } from "@/lib/comm/eligibility";
+import { checkFile } from "@/lib/comm/files";
+import { filesFor } from "@/lib/comm/outbox";
+import { can, type CommAction } from "@/lib/comm/permissions";
+import { CAPS } from "@/lib/comm/providers/types";
+import { missingVariables, render, undefinedPlaceholders, valuesFor, waPlaceholderProblems } from "@/lib/comm/render";
+import { slotsBetween } from "@/lib/comm/schedule";
+import { whatsappProvider, workerEnabled } from "@/lib/comm/runtime";
+import type { Campaign, Consent, Contact, FileRef, TemplateRevision } from "@/lib/comm/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type Db = NonNullable<Awaited<ReturnType<typeof createClient>>>;
+type Row = Record<string, unknown>;
+const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+function campaignOf(r: Row): Campaign {
+  return { id: String(r.id), name: String(r.name), purpose: String(r.purpose), channel: r.channel as Campaign["channel"], language: String(r.language), sender: String(r.sender), templateId: String(r.template_id), revisionId: String(r.revision_id),
+    audience: r.audience as Campaign["audience"], sharedFiles: (r.shared_files as FileRef[]) || [], personalFiles: (r.personal_files as Record<string, FileRef>) || {}, schedule: r.schedule as Campaign["schedule"], limits: r.limits as Campaign["limits"],
+    values: (r.values as Record<string, string>) || {}, status: r.status as Campaign["status"], approval: (r.approval as Campaign["approval"]) || undefined, createdBy: String(r.created_by || "") };
+}
+function revisionOf(r: Row): TemplateRevision {
+  return { id: String(r.id), templateId: String(r.template_id), rev: Number(r.rev), language: String(r.language), category: (r.category as TemplateRevision["category"]) || undefined, content: r.content as TemplateRevision["content"],
+    variables: (r.variables as TemplateRevision["variables"]) || [], status: r.status as TemplateRevision["status"], createdBy: String(r.created_by), createdAt: String(r.created_at), approvedBy: r.approved_by ? String(r.approved_by) : undefined, provider: (r.provider as TemplateRevision["provider"]) || undefined };
+}
+const contactOf = (r: Row): Contact => ({ id: String(r.id), name: String(r.name), email: r.email ? String(r.email) : undefined, phone: r.phone ? String(r.phone) : undefined, attributes: (r.attributes as Record<string, string>) || {} });
+async function rows(db: Db, table: string, q?: (b: ReturnType<Db["from"]>) => unknown) {
+  const base = db.from(table).select(table === "comm_files" ? "id,version,name,mime,size,sha256,owner_contact_id,available,created_at" : "*");
+  const { data, error } = await ((q ? q(base as never) : base.limit(2000)) as unknown as Promise<{ data: Row[] | null; error: { message: string } | null }>);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+async function audit(db: Db, actor: string, action: string, id: string | null, metadata: Row) {
+  await db.from("audit_events").insert({ actor_id: actor, action: "COMM_" + action, entity_type: "comm", entity_id: id, metadata });
+}
+
+/** Everything the Communications page shows: templates and revisions, campaigns with what changed since approval,
+ *  contacts with consent, files (metadata only), job status counts and recent job history, permissions, provider state. */
+export async function GET() {
+  const auth = await getAuthContext();
+  if (!auth.configured) return bad("Supabase is not configured.", 503);
+  if (!auth.userId) return bad("Authentication required.", 401);
+  if (!can(auth.role, "read")) return bad("Internal workspace access required.", 403);
+  const db = await createClient(); if (!db) return bad("Supabase is not configured.", 503);
+  try {
+    const [templates, revisions, campaigns, contacts, consents, files, jobs] = await Promise.all([
+      rows(db, "comm_templates"), rows(db, "comm_template_revisions"), rows(db, "comm_campaigns"), rows(db, "comm_contacts"), rows(db, "comm_consents"), rows(db, "comm_files"),
+      rows(db, "comm_jobs", (b) => (b as unknown as { order: (c: string, o: unknown) => { limit: (n: number) => unknown } }).order("updated_at", { ascending: false }).limit(500)),
+    ]);
+    const revs = revisions.map(revisionOf);
+    const camps = campaigns.map((r) => { const c = campaignOf(r), rev = revs.find((x) => x.id === c.revisionId); return { ...c, changed: rev ? changedSinceApproval(c, rev) : ["template missing"] }; });
+    return NextResponse.json({ role: auth.role, me: auth.userId, can: Object.fromEntries((["compose", "approve", "schedule", "send", "stop", "audit", "consent"] as CommAction[]).map((a) => [a, can(auth.role, a)])),
+      templates, revisions: revs, campaigns: camps, contacts: contacts.map(contactOf), consents, files, jobs, caps: CAPS, provider: { whatsapp: Boolean(whatsappProvider()), worker: workerEnabled() } }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    if (/does not exist|schema cache/i.test(m)) return NextResponse.json({ tableMissing: true, error: "Run supabase/migrations/20261129010000_communication_foundation.sql first." }, { status: 503 });
+    return bad(m, 500);
+  }
+}
+
+type Body = Row & { action?: string };
+export async function POST(request: NextRequest) {
+  const auth = await getAuthContext();
+  if (!auth.configured) return bad("Supabase is not configured.", 503);
+  if (!auth.userId) return bad("Authentication required.", 401);
+  const db = await createClient(); if (!db) return bad("Supabase is not configured.", 503);
+  const ct = request.headers.get("content-type") || "";
+  if (ct.startsWith("multipart/form-data")) return upload(request, db, auth.userId, auth.role);
+  const b = (await request.json().catch(() => null)) as Body | null;
+  if (!b?.action) return bad("An action is required.");
+  const need = (a: CommAction) => (can(auth.role, a) ? null : bad(`Your role cannot ${a}.`, 403));
+  const now = new Date().toISOString();
+  try {
+    switch (b.action) {
+      case "save-revision": {
+        const deny = need("compose"); if (deny) return deny;
+        let templateId = String(b.templateId || "");
+        if (!templateId) {
+          const { data, error } = await db.from("comm_templates").insert({ name: String(b.name || "Untitled"), purpose: String(b.purpose || ""), channel: String(b.channel || "email"), created_by: auth.userId }).select("id").single();
+          if (error) return bad(error.message); templateId = String(data.id);
+        }
+        const { data: latest } = await db.from("comm_template_revisions").select("id,rev,status").eq("template_id", templateId).order("rev", { ascending: false }).limit(1);
+        const content = b.content as TemplateRevision["content"], variables = (b.variables as TemplateRevision["variables"]) || [];
+        const problems = [...undefinedPlaceholders(content, variables).map((k) => `{${k}} is not a defined variable.`), ...waPlaceholderProblems(content)];
+        const fields = { language: String(b.language || "en"), category: b.category || null, content, variables, provider: b.provider || null };
+        const top = latest?.[0];
+        // A draft is edited in place; an approved (or in-review) revision is never changed: the edit becomes a new revision.
+        if (top && top.status === "draft") { const { error } = await db.from("comm_template_revisions").update(fields).eq("id", top.id); if (error) return bad(error.message); await audit(db, auth.userId, "REVISION_EDITED", String(top.id), { templateId }); return NextResponse.json({ templateId, revisionId: top.id, rev: top.rev, problems }); }
+        const { data, error } = await db.from("comm_template_revisions").insert({ template_id: templateId, rev: Number(top?.rev || 0) + 1, ...fields, created_by: auth.userId }).select("id,rev").single();
+        if (error) return bad(error.message);
+        await audit(db, auth.userId, "REVISION_CREATED", String(data.id), { templateId, rev: data.rev });
+        return NextResponse.json({ templateId, revisionId: data.id, rev: data.rev, problems });
+      }
+      case "duplicate-template": case "archive-template": {
+        const deny = need("compose"); if (deny) return deny;
+        const { data: t } = await db.from("comm_templates").select("*").eq("id", String(b.templateId)).single();
+        if (!t) return bad("Template not found.", 404);
+        if (b.action === "archive-template") { await db.from("comm_templates").update({ archived_at: now }).eq("id", t.id); await audit(db, auth.userId, "TEMPLATE_ARCHIVED", String(t.id), {}); return NextResponse.json({ ok: true }); }
+        const { data: last } = await db.from("comm_template_revisions").select("*").eq("template_id", t.id).order("rev", { ascending: false }).limit(1);
+        const { data: copy, error } = await db.from("comm_templates").insert({ name: String(t.name) + " (copy)", purpose: t.purpose, channel: t.channel, created_by: auth.userId }).select("id").single();
+        if (error) return bad(error.message);
+        if (last?.[0]) await db.from("comm_template_revisions").insert({ template_id: copy.id, rev: 1, language: last[0].language, category: last[0].category, content: last[0].content, variables: last[0].variables, created_by: auth.userId });
+        return NextResponse.json({ templateId: copy.id });
+      }
+      case "approve-revision": {
+        const deny = need("approve"); if (deny) return deny;
+        const { data: r } = await db.from("comm_template_revisions").select("*").eq("id", String(b.revisionId)).single();
+        if (!r) return bad("Revision not found.", 404);
+        if (String(r.created_by) === auth.userId) return bad("A second person must approve: you wrote this revision.", 409);
+        const rev = revisionOf(r), problems = [...undefinedPlaceholders(rev.content, rev.variables), ...waPlaceholderProblems(rev.content)];
+        if (problems.length) return bad("Fix the template first: " + problems.join("; "), 422);
+        const { error } = await db.from("comm_template_revisions").update({ status: "approved", approved_by: auth.userId, approved_at: now }).eq("id", r.id);
+        if (error) return bad(error.message);
+        await db.from("comm_template_revisions").update({ status: "superseded" }).eq("template_id", r.template_id).eq("status", "approved").neq("id", r.id);
+        await audit(db, auth.userId, "REVISION_APPROVED", String(r.id), { rev: r.rev });
+        return NextResponse.json({ ok: true });
+      }
+      case "set-provider-status": {
+        // Recorded by an admin from WhatsApp Manager (no Meta template API is wired yet). A new revision starts as not_submitted.
+        const deny = need("send"); if (deny) return deny;
+        const status = String(b.status); if (!["not_submitted", "pending", "approved", "rejected", "paused"].includes(status)) return bad("Unknown provider status.");
+        const { error } = await db.from("comm_template_revisions").update({ provider: { name: String(b.name || ""), status, reason: b.reason ? String(b.reason) : undefined } }).eq("id", String(b.revisionId));
+        if (error) return bad(error.message); await audit(db, auth.userId, "PROVIDER_STATUS", String(b.revisionId), { status }); return NextResponse.json({ ok: true });
+      }
+      case "save-campaign": {
+        const deny = need("compose"); if (deny) return deny;
+        const c = b.campaign as Partial<Campaign> & { id?: string };
+        const fields = { name: c.name, purpose: c.purpose, channel: c.channel, language: c.language, sender: c.sender, template_id: c.templateId, revision_id: c.revisionId, audience: c.audience, shared_files: c.sharedFiles || [], personal_files: c.personalFiles || {}, schedule: c.schedule, limits: c.limits, values: c.values || {}, updated_at: now };
+        if (c.id) {
+          const { data: cur } = await db.from("comm_campaigns").select("status,version").eq("id", c.id).single();
+          if (!cur) return bad("Campaign not found.", 404);
+          if (Number(b.baseVersion) !== Number(cur.version)) return bad("Someone else changed this campaign. Reload to see their version; your edits are still in the form.", 409);
+          // Any change after approval sends it back to draft: queued jobs are cancelled by the worker, nothing old is sent.
+          const { error } = await db.from("comm_campaigns").update({ ...fields, status: "draft", version: Number(cur.version) + 1 }).eq("id", c.id).eq("version", cur.version);
+          if (error) return bad(error.message); await audit(db, auth.userId, "CAMPAIGN_EDITED", c.id, { wasStatus: cur.status }); return NextResponse.json({ id: c.id, version: Number(cur.version) + 1, backToDraft: cur.status !== "draft" });
+        }
+        const { data, error } = await db.from("comm_campaigns").insert({ ...fields, created_by: auth.userId }).select("id,version").single();
+        if (error) return bad(error.message); await audit(db, auth.userId, "CAMPAIGN_CREATED", String(data.id), {}); return NextResponse.json({ id: data.id, version: data.version });
+      }
+      case "preview": {
+        const c = b.campaign as Campaign, { data: r } = await db.from("comm_template_revisions").select("*").eq("id", c.revisionId).single();
+        if (!r) return bad("Pick a template revision.");
+        const rev = revisionOf(r), people = (await rows(db, "comm_contacts", (q) => (q as unknown as { in: (c: string, v: string[]) => unknown }).in("id", c.audience.contactIds))).map(contactOf);
+        const consents = (await rows(db, "comm_consents", (q) => (q as unknown as { in: (c: string, v: string[]) => unknown }).in("contact_id", c.audience.contactIds))).map((x) => ({ contactId: String(x.contact_id), channel: x.channel, purpose: String(x.purpose), grantedAt: String(x.granted_at), source: String(x.source), evidence: String(x.evidence), revokedAt: x.revoked_at ? String(x.revoked_at) : undefined }) as Consent);
+        const caps = CAPS[c.channel], at = new Date();
+        const anchor = c.schedule.kind === "relative" ? c.values?.[c.schedule.to] : undefined;
+        const slots = slotsBetween(c.schedule, at, new Date(at.getTime() + 366 * 86400_000), c.limits, anchor).slice(0, 20);
+        const perRecipient = people.map((p) => {
+          const vals = valuesFor(p, c.values || {}), files = filesFor(c, p.id);
+          return { contactId: p.id, name: p.name, address: c.channel === "email" ? p.email : p.phone, rendered: render(rev.content, vals), missing: missingVariables(rev.variables, vals, p.id),
+            files: files.files.map((f) => f.name + " v" + f.version), fileError: files.error, consent: Boolean(activeConsent(consents, p.id, c.channel, c.purpose, at)) };
+        });
+        const fileCount = c.sharedFiles.length + (Object.keys(c.personalFiles).length ? 1 : 0);
+        return NextResponse.json({ perRecipient, slots, caps, cost: estimateCost(perRecipient.filter((x) => x.consent && !x.missing.length).length, Math.max(1, slots.length), c.limits),
+          channelWarning: fileCount > caps.maxFiles ? `This ${c.channel} message can carry ${caps.maxFiles} file(s); ${fileCount} are selected. ${caps.note}` : null,
+          problems: [...undefinedPlaceholders(rev.content, rev.variables).map((k) => `{${k}} is not a defined variable.`), ...waPlaceholderProblems(rev.content)] });
+      }
+      case "approve-campaign": case "activate": case "pause": case "resume": case "stop": {
+        const act: CommAction = b.action === "approve-campaign" ? "approve" : b.action === "activate" || b.action === "resume" ? "schedule" : "stop";
+        const deny = need(act); if (deny) return deny;
+        const { data: row } = await db.from("comm_campaigns").select("*").eq("id", String(b.id)).single();
+        if (!row) return bad("Campaign not found.", 404);
+        const c = campaignOf(row), { data: r } = await db.from("comm_template_revisions").select("*").eq("id", c.revisionId).single();
+        if (!r) return bad("Template revision missing.");
+        const rev = revisionOf(r);
+        let patch: Row = {};
+        if (b.action === "approve-campaign") {
+          if (c.createdBy === auth.userId) return bad("A second person must approve the campaign.", 409);
+          try { patch = { approval: approve(c, rev, auth.userId, now), status: "approved" }; } catch (e) { return bad(e instanceof Error ? e.message : String(e), 409); }
+        } else if (b.action === "activate" || b.action === "resume") {
+          const changed = changedSinceApproval(c, rev);
+          if (changed.length) return bad("Changed since approval: " + changed.join(", ") + ". Approve again.", 409);
+          const est = estimateCost(c.audience.contactIds.length, 1, c.limits);
+          if (!est.withinCap) return bad(`Estimated USD ${est.usd} per run exceeds the cost cap of USD ${c.limits.costCapUsd}.`, 409);
+          if (c.channel === "whatsapp" && !can(auth.role, "send")) return bad("Only an admin can activate a WhatsApp provider campaign.", 403);
+          patch = { status: "active" };
+        } else patch = { status: b.action === "pause" ? "paused" : "stopped" };
+        const { error } = await db.from("comm_campaigns").update({ ...patch, updated_at: now }).eq("id", c.id);
+        if (error) return bad(error.message);
+        await audit(db, auth.userId, "CAMPAIGN_" + String(b.action).toUpperCase().replace("-", "_"), c.id, { parts: b.action === "approve-campaign" ? Object.keys(approvalParts(c, rev)) : undefined });
+        return NextResponse.json({ ok: true, status: patch.status });
+      }
+      case "upsert-contact": {
+        const deny = need("consent"); if (deny) return deny;
+        const p = b.contact as Contact;
+        if (!p?.id || !p.name) return bad("A contact needs an id and a name.");
+        const { error } = await db.from("comm_contacts").upsert({ id: p.id, name: p.name, email: p.email || null, phone: p.phone || null, attributes: p.attributes || {}, source: String(b.source || "manual") });
+        if (error) return bad(error.message); return NextResponse.json({ ok: true });
+      }
+      case "record-consent": case "revoke-consent": {
+        const deny = need("consent"); if (deny) return deny;
+        if (b.action === "revoke-consent") { const { error } = await db.from("comm_consents").update({ revoked_at: now }).eq("id", String(b.consentId)).is("revoked_at", null); if (error) return bad(error.message); await audit(db, auth.userId, "CONSENT_REVOKED", String(b.consentId), {}); return NextResponse.json({ ok: true }); }
+        if (!String(b.source || "").trim() || !String(b.evidence || "").trim()) return bad("Consent needs a source and evidence (e.g. registration form, signed sheet). Group membership is not consent.");
+        const { data, error } = await db.from("comm_consents").insert({ contact_id: String(b.contactId), channel: String(b.channel), purpose: String(b.purpose), granted_at: String(b.grantedAt || now), source: String(b.source), evidence: String(b.evidence), recorded_by: auth.userId }).select("id").single();
+        if (error) return bad(error.message); await audit(db, auth.userId, "CONSENT_RECORDED", String(data.id), { channel: b.channel, purpose: b.purpose }); return NextResponse.json({ id: data.id });
+      }
+      case "file-availability": {
+        const deny = need("compose"); if (deny) return deny;
+        const { error } = await db.from("comm_files").update({ available: Boolean(b.available) }).eq("id", String(b.id)).eq("version", Number(b.version));
+        if (error) return bad(error.message); return NextResponse.json({ ok: true });
+      }
+      default: return bad("Unknown action.");
+    }
+  } catch (e) { return bad(e instanceof Error ? e.message : String(e), 500); }
+}
+
+/** Upload a file or a new version of one (multipart: file, id?, ownerContactId?). Type is checked by content. */
+async function upload(request: NextRequest, db: Db, userId: string, role: string | null) {
+  if (!can(role, "compose")) return bad("Your role cannot upload files.", 403);
+  const form = await request.formData(), f = form.get("file");
+  if (!(f instanceof File)) return bad("Choose a file.");
+  const bytes = new Uint8Array(await f.arrayBuffer()), chk = checkFile(f.name, bytes);
+  if (!chk.ok) return bad(chk.error, 422);
+  const id = String(form.get("id") || "") || "f-" + chk.sha256.slice(0, 12);
+  const { data: last } = await db.from("comm_files").select("version").eq("id", id).order("version", { ascending: false }).limit(1);
+  const version = Number(last?.[0]?.version || 0) + 1, owner = String(form.get("ownerContactId") || "") || null;
+  const { error } = await db.from("comm_files").insert({ id, version, name: f.name.slice(0, 160), mime: chk.mime, size: chk.size, sha256: chk.sha256, owner_contact_id: owner, content: "\\x" + Buffer.from(bytes).toString("hex"), created_by: userId });
+  if (error) return bad(error.message);
+  await audit(db, userId, "FILE_UPLOADED", id, { version, size: chk.size, personal: Boolean(owner) });
+  return NextResponse.json({ id, version, name: f.name, mime: chk.mime, size: chk.size, sha256: chk.sha256, ownerContactId: owner || undefined });
+}
