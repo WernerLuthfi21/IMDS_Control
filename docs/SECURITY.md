@@ -125,3 +125,29 @@ Open findings (owner decision, Tracker is approved UI):
 - Tracker `innerHTML` writes (44) were reviewed: user and workbook values pass through `esc()` / `escAttr()`;
   the remaining interpolations are numbers, fixed labels and internal ids.
 
+
+## Communication foundation
+
+- Roles (`lib/comm/permissions.ts`):
+  - **compose / consent**: admin, preparer, reviewer.
+  - **approve**: admin, reviewer, never the author of the same revision or campaign; the database also enforces this for revisions.
+  - **schedule**: admin, reviewer.
+  - **activate a WhatsApp provider campaign**: admin.
+  - **pause / stop**: any composer.
+  - **audit / read**: internal roles.
+- RLS on every `comm_*` table:
+  - people read and edit drafts;
+  - runs, jobs, attempts and events are written only by the service-role worker;
+  - `comm_claim_jobs` is executable by `service_role` only.
+- Consent is stored per contact, channel and purpose, with source and evidence. WhatsApp group or community membership is not consent.
+  - Revocation and suppression are checked when queuing and again immediately before dispatch.
+- Files:
+  - the type is checked by content (PDF, PNG, JPEG, XLSX), at most 10 MB, with a SHA-256 per version;
+  - a personal file names its owner and is refused for anyone else;
+  - files are never sent as public links;
+  - when a channel cannot carry the selected files, approval shows it, and nothing is dropped or swapped.
+- Secrets are server-only and absent from the repository. Nothing sends until the owner sets them:
+  - `COMM_WORKER_ENABLED`, `COMM_WA_ENABLED`;
+  - `COMM_WA_TOKEN`, `COMM_WA_PHONE_NUMBER_ID`, `COMM_WA_APP_SECRET`, `COMM_WA_VERIFY_TOKEN`;
+  - `COMM_WA_GRAPH_VERSION`, `COMM_EMERGENCY_STOP`.
+- Statuses are kept distinct and never claim more than the provider proves: draft opened / copied (manual WhatsApp in the Tracker), handed to provider, provider accepted, sent / delivered / read (signed webhook only), failed, skipped, UNKNOWN (needs an operator).

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-11-29 · Communication foundation
+
+- New `/communications` workspace and `lib/comm`:
+  - versioned templates with compare and restore;
+  - campaigns with audience, values, H-1 / recurring / one-off schedules, quiet hours, caps and a cost cap;
+  - preview per recipient;
+  - four-eyes approval bound to template, audience, files, schedule and values;
+  - consent per channel and purpose;
+  - file versions with owner checks.
+- Persistent outbox and worker (`/api/comm/worker`, off unless `COMM_WORKER_ENABLED=1`):
+  - unique runs and idempotency keys, atomic claims with fencing tokens;
+  - UNKNOWN for ambiguous results, re-checks right before dispatch.
+- WhatsApp Business Platform Cloud API adapter (official) and signed webhook (`/api/comm/webhooks/whatsapp`). Contract-tested with stubs only; no credentials, no live sends.
+- Migration `20261129010000_communication_foundation.sql` (additive).
+
 ## 2026-11-26
 
 ### Workspace navigation and compact follow-up

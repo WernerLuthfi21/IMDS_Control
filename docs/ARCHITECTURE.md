@@ -83,3 +83,22 @@ must create accounts or accept the Excel reverse sync.
 
 Vercel (web) + Supabase (data). `Dockerfile` / `docker-compose.yml` package the web app only for future self-hosting;
 a Supabase-compatible Auth / PostgreSQL / Storage endpoint is still needed. Setup steps: `docs/PANDUAN_SETUP_LENGKAP_ID.md`.
+
+## Communication foundation (`lib/comm`, `/communications`)
+
+A channel- and provider-independent layer that the Tracker and other modules can call. IMDS is the first integration
+(`lib/comm/imds.ts`); a training invitation works without any IMDS data.
+
+| Piece | File | Notes |
+| --- | --- | --- |
+| Domain | `lib/comm/types.ts` | Campaign, versioned template revision, contact, consent (channel + purpose), file version, run → job → attempt. |
+| Render and validation | `lib/comm/render.ts` | `{key}` for e-mail, `{{n}}` + parameter map for WhatsApp; required variables name field and recipient. |
+| Approval | `lib/comm/approval.ts` | Hashes template, audience, files, schedule + limits, values and channel separately, so the UI can say what changed. Author ≠ approver. WhatsApp needs the provider's approval of the same revision. |
+| Eligibility | `lib/comm/eligibility.ts` | Consent per channel and purpose, opt-out, suppression, cross-channel cooldown, caps, cost cap. Runs when queuing and again right before dispatch. |
+| Schedule | `lib/comm/schedule.ts` | Once, recurring, or relative to a campaign value (H-1); IANA time zone, quiet hours, skip dates; missed slots are reported, not sent late. |
+| Outbox and worker | `lib/comm/outbox.ts`, `store.ts`, `supabase-store.ts` | Unique run per campaign + slot, stable idempotency key, atomic claim with a fencing token (`comm_claim_jobs`), hand-off recorded before the request, UNKNOWN for ambiguous results, no blind retry. |
+| Providers | `lib/comm/providers/*` | Adapter interface; `MockProvider` for tests; `WhatsAppCloudProvider` (Cloud API, Graph version pinned by `COMM_WA_GRAPH_VERSION`, default v23.0, contract-tested with a stubbed fetch only). |
+| Webhooks | `lib/comm/webhook.ts`, `app/api/comm/webhooks/whatsapp` | `X-Hub-Signature-256` over the raw body; dedup on message id + status; forward-only status (read implies delivered). |
+| API and UI | `app/api/comm`, `app/api/comm/worker`, `components/comm/comm-studio.tsx` | Templates with revisions, compare and restore; campaigns with preview per recipient; contacts and consent; files; activity with status basis. |
+
+Schema: `supabase/migrations/20261129010000_communication_foundation.sql` (additive; rollback = drop the `comm_*` objects).
