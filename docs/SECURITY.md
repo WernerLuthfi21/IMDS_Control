@@ -154,6 +154,7 @@ Open findings (owner decision, Tracker is approved UI):
   - `COMM_WA_GRAPH_VERSION`, `COMM_EMERGENCY_STOP`.
 - Statuses are kept distinct and never claim more than the provider proves: draft opened / copied (manual WhatsApp in the Tracker), handed to provider, provider accepted, sent / delivered / read (signed webhook only), failed, skipped, UNKNOWN (needs an operator).
 
+- `/embed/*` pages (Follow-up inside the Tracker page) may be framed by the same origin only (X-Frame-Options SAMEORIGIN, CSP `frame-ancestors 'self'`); every other page keeps DENY / 'none'.
 - WhatsApp relay (free path):
   - `COMM_WA_RELAY_TOKEN` (≥ 24 characters, server-only, compared in constant time) authorises the bot on the owner's PC; it can only claim jobs that already passed approval and the pre-dispatch checks, and report outcomes.
   - One-click pairing: an admin's *Set up WhatsApp relay* creates a per-relay random token (32 bytes). It exists only inside the downloaded installer; the database keeps its SHA-256 hash (`comm_relays`, RLS on, no user policies, service role only). *Remove* revokes it at once and the bot exits on the next 401.

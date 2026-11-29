@@ -11,7 +11,7 @@ function origin(url: string | undefined): string | null {
   try { return url ? new URL(url).origin : null; } catch { return null; }
 }
 
-export function contentSecurityPolicy(opts: { dev: boolean; supabaseUrl?: string; tracker?: boolean; nonce?: string }): string {
+export function contentSecurityPolicy(opts: { dev: boolean; supabaseUrl?: string; tracker?: boolean; nonce?: string; embed?: boolean }): string {
   const sb = origin(opts.supabaseUrl);
   const sbWs = sb ? sb.replace(/^http/, "ws") : null;
   // The IMDS Tracker (approved standalone page) loads its libraries from two CDNs and talks to Microsoft Graph.
@@ -30,7 +30,8 @@ export function contentSecurityPolicy(opts: { dev: boolean; supabaseUrl?: string
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'"],
-    "frame-ancestors": ["'none'"]
+    // /embed/* pages are shown inside the Tracker page (same origin only); every other page cannot be framed.
+    "frame-ancestors": [opts.embed ? "'self'" : "'none'"]
   };
   return Object.entries(directives).map(([k, v]) => `${k} ${v.join(" ")}`).join("; ");
 }
@@ -42,11 +43,11 @@ export function makeNonce(): string {
 }
 
 /** Static headers for next.config.ts. `csp: false` when proxy.ts sets the nonce CSP for that route. */
-export function securityHeaders(opts: { dev: boolean; supabaseUrl?: string; tracker?: boolean; csp?: boolean }): Header[] {
+export function securityHeaders(opts: { dev: boolean; supabaseUrl?: string; tracker?: boolean; csp?: boolean; embed?: boolean }): Header[] {
   return [
     ...(opts.csp === false ? [] : [{ key: "Content-Security-Policy", value: contentSecurityPolicy(opts) }]),
     { key: "X-Content-Type-Options", value: "nosniff" },
-    { key: "X-Frame-Options", value: "DENY" },
+    { key: "X-Frame-Options", value: opts.embed ? "SAMEORIGIN" : "DENY" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()" },
     { key: "Cross-Origin-Opener-Policy", value: opts.tracker ? "same-origin-allow-popups" : "same-origin" },

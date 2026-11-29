@@ -1175,16 +1175,21 @@
     function persist() { lsSet(MAIL_KEY, JSON.stringify({ send: S.send, live: S.live, testTo: S.testTo, limit: S.limit, pause: S.pause, stop: S.stop, kind: S.kind, scope: S.scope, sender: $("fu-sender").value, roles: roles(), att: { pdf: $("fu-att-pdf").checked, xlsx: $("fu-att-xlsx").checked, lib: S.lib }, list: $("fu-list").checked })); }
     function roles() { return { mid: $("fu-cc-mid").checked, top: $("fu-cc-top").checked, dir: $("fu-cc-dir").checked, buyer: $("fu-cc-buyer").checked }; }
 
-    var NAV = { sec: "queues", how: "manual" };
-    function go2(sec, how) {
-      NAV.sec = sec || NAV.sec; NAV.how = how || NAV.how;
-      var channel = NAV.sec === "email" || NAV.sec === "wa";
-      var m = NAV.sec === "email" ? (NAV.how === "auto" ? "auto" : "email") : NAV.sec;
-      setMode(m);
-      if (NAV.sec === "wa" && wa && wa.setAuto) wa.setAuto(NAV.how === "auto");
-      Array.prototype.forEach.call(follow.querySelectorAll("[data-fsec]"), function (b) { var on = b.getAttribute("data-fsec") === NAV.sec; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
-      Array.prototype.forEach.call(follow.querySelectorAll("[data-fhow]"), function (b) { var on = b.getAttribute("data-fhow") === NAV.how; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
-      var how = follow.querySelector(".fu-how"); if (how) how.hidden = !channel;
+    /* Follow-up is the same component as Follow-up & Campaigns (/follow-up, Tracker scope), shown here in a frame so
+       both Trackers have exactly one Follow-up system. The older panels below stay hidden. */
+    var frame = document.createElement("iframe");
+    frame.id = "fu-embed"; frame.title = "Follow-up"; frame.src = "/embed/tracker-followup";
+    frame.setAttribute("style", "display:block;width:100%;min-height:640px;border:0;background:transparent;color-scheme:normal");
+    (head || follow.firstElementChild).insertAdjacentElement("afterend", frame);
+    if (actions) actions.innerHTML = "";
+    window.addEventListener("message", function (e) {
+      if (e.origin !== location.origin || e.source !== frame.contentWindow || !e.data || e.data.type !== "imds-embed-height") return;
+      frame.style.height = Math.max(480, Number(e.data.height) || 0) + "px";
+    });
+    function go2(sec, how, supplier) {
+      var h = sec === "templates" ? "#tracker/templates" : sec === "wa" ? "#tracker/whatsapp/" + (how || "manual") : sec === "email" ? "#tracker/email/" + (how || "manual") : "#tracker/who";
+      frame.src = "/embed/tracker-followup" + (supplier ? "?supplier=" + encodeURIComponent(supplier) : "") + h;
+      setMode("embed");
     }
     function setMode(m) {
       S.mode = m;
@@ -1583,14 +1588,15 @@
     window.__imdsEmailFor = function (company, kind, handoff) {
       reviewDraft = handoff || null;
       S.kind = kind || "followup"; S.only = company || ""; S.models = []; S.open = company || ""; S.selected = {}; S.results = {}; S.edits = {};
-      go("followup"); go2("email", "manual");
+      go("followup"); go2("email", "manual", company || "");
       if (company) window.setTimeout(function () { var g = groups.filter(function (x) { return x.name === company; })[0]; if (g) { S.selected[g.key] = true; S.open = g.key; renderTable(); } }, 0);
       persist();
       window.setTimeout(function () { box.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
     };
     window.__imdsEmailRecap = function () { window.__imdsEmailFor("", "recap"); };
     var sec = location.hash === "#followup" ? new URLSearchParams(location.search).get("section") : "";
-    go2(sec === "templates" ? "templates" : sec === "whatsapp" ? "wa" : sec === "email" ? "email" : "queues", new URLSearchParams(location.search).get("how") === "auto" ? "auto" : "manual");
+    var qs = new URLSearchParams(location.search), rem = qs.get("action") === "reminder" ? qs.get("supplier") || "" : "";
+    go2(rem ? "email" : sec === "templates" ? "templates" : sec === "whatsapp" ? "wa" : sec === "email" ? "email" : "queues", qs.get("how") === "auto" ? "auto" : "manual", rem);
   }
 
   // ---- Follow-up → Templates & rules ----

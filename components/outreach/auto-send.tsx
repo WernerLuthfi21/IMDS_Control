@@ -237,28 +237,63 @@ function LiveList({ audience, channel, live, err, addr, untick, setUntick, fixed
   </div>;
 }
 
-/** Saved / past sends of this scope and channel: schedule, next run, counts; edit, copy, pause, resume, stop. */
+type JobRow = { campaign_id?: string; campaignId?: string; status: string; reason?: string | null; updated_at?: string };
+const SENT = ["accepted", "sent", "delivered", "read"], WAIT = ["queued", "claimed", "handed_off"], BAD = ["failed", "skipped", "unknown", "cancelled"];
+const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? m + " min" : Math.round(m / 60) + " h"; };
+
+/** Why are messages still waiting? Plain answers from the sender state and the job's own reason. */
+function whyWaiting(c: CommCampaign, jobs: JobRow[], data: CommData | null): { tone: "warn" | "info"; text: string } {
+  const reason = jobs.find((j) => j.reason)?.reason;
+  if (c.channel === "email") return { tone: "info", text: reason || "Waiting for the next hourly run to Power Automate." };
+  const relays = data?.provider?.relays || [], live = relays.find((r) => r.connected);
+  if (!relays.length) return { tone: "warn", text: "No WhatsApp sender is set up. Set it up in step 1 (Sender)." };
+  if (!live) return { tone: "warn", text: "The WhatsApp sender is not connected: the PC is off or asleep, the bot window was closed, or WhatsApp was logged out. Start it on the PC." };
+  if (live.lastSeen && Date.now() - Date.parse(live.lastSeen) > 12 * 60_000) return { tone: "warn", text: `The sender PC last reported ${ago(live.lastSeen)} ago. Is the PC on and online, and the bot window open?` };
+  if (live.outdated) return { tone: "warn", text: "The bot on the PC is the old version: it only sends 08:00–17:00 and ignores “send right away”. Click “Download the update” in step 1 and run it on that PC (WhatsApp stays linked)." };
+  if (live.settings && live.sentToday >= live.settings.dailyCap) return { tone: "warn", text: `Today's limit of the sender is reached (${live.sentToday}/${live.settings.dailyCap}). It continues tomorrow; tests still go.` };
+  return { tone: "info", text: reason || "Queued. The sender picks it up within a minute, one message at a time with a pause." };
+}
+
+/** Your automations: Scheduled (with next run) · Waiting to be sent (with why) · History (delete / clear). */
 export function Automations({ data, reload, scope, channel, onEdit }: { data: CommData | null; reload: () => Promise<void>; scope: Scope; channel: Channel; onEdit?: (c: CommCampaign, copy?: boolean) => void }) {
-  const [note, setNote] = useState<Note>(null), [showDone, setShowDone] = useState(false);
-  const mine = (data?.campaigns || []).filter((c) => c.channel === channel && (c.purpose === purposeOf(scope, channel) || (scope === "tracker" && c.purpose === "imds-followup")));
-  const running = mine.filter((c) => c.status === "active" || c.status === "paused"), done = mine.filter((c) => !(c.status === "active" || c.status === "paused"));
-  const count = (id: string, set: string[]) => (data?.jobs || []).filter((j) => (j.campaign_id || j.campaignId) === id && set.includes(j.status)).length;
-  async function act(action: string, id: string) { try { await commCall({ action, id }); await reload(); } catch (e) { setNote({ k: "err", t: (e as Error).message }); } }
+  const [note, setNote] = useState<Note>(null), [busy, setBusy] = useState("");
+  const purpose = purposeOf(scope, channel);
+  const mine = (data?.campaigns || []).filter((c) => c.channel === channel && (c.purpose === purpose || (scope === "tracker" && c.purpose === "imds-followup")));
+  const jobsOf = (id: string) => ((data?.jobs || []) as JobRow[]).filter((j) => (j.campaign_id || j.campaignId) === id);
+  const n = (id: string, set: string[]) => jobsOf(id).filter((j) => set.includes(j.status)).length;
+  const scheduled = mine.filter((c) => (c.status === "active" || c.status === "paused") && (c.schedule.kind === "recurring" || (c.schedule.kind === "once" && isFuture(c.schedule.at) && !jobsOf(c.id).length)));
+  const waiting = mine.filter((c) => !scheduled.includes(c) && c.status !== "stopped" && n(c.id, WAIT) > 0);
+  const history = mine.filter((c) => !scheduled.includes(c) && !waiting.includes(c));
+  async function act(body: Record<string, unknown>, msg: (j: Record<string, number>) => string, key: string) {
+    if (busy) return; setBusy(key); setNote(null);
+    try { const j = await commCall<Record<string, number>>(body); setNote({ k: "ok", t: msg(j) }); await reload(); } catch (e) { setNote({ k: "err", t: (e as Error).message }); } finally { setBusy(""); }
+  }
   if (data?.tableMissing) return <p className="ob-note ob-note-err">Run the communication migrations in Supabase first (PANDUAN 6g).</p>;
-  const row = (c: CommCampaign) => { const nx = c.status === "active" && c.schedule.kind === "recurring" ? nextRuns(c.schedule, 1)[0] : null; return <li key={c.id}>
-    <div><b>{c.name}</b><span className="ob-hint">{describeWhen(c)}{nx ? " · next " + wib(nx) : ""} · {c.audience.source ? "live list" : c.audience.contactIds.length + " recipient(s)"}{c.limits ? ` · max ${c.limits.dailyCap}/day` : ""}</span></div>
-    <span className="ob-tally"><span title="Sent / handed off">✓ {count(c.id, ["accepted", "sent", "delivered", "read"])}</span><span title="Waiting">⏳ {count(c.id, ["queued", "claimed", "handed_off"])}</span><span title="Failed or skipped">✕ {count(c.id, ["failed", "skipped", "unknown", "cancelled"])}</span></span>
-    <span className={"status " + (c.status === "active" ? "status-green" : c.status === "paused" ? "status-amber" : "status-gray")}>{c.status === "completed" ? "done" : c.status}</span>
-    {onEdit && (c.status === "active" || c.status === "paused") && <button type="button" className="btn btn-sm" onClick={() => onEdit(c)}>Edit</button>}
-    {onEdit && <button type="button" className="btn btn-sm" onClick={() => onEdit(c, true)}>Copy</button>}
-    {c.status === "active" && c.schedule.kind !== "once" && <button type="button" className="btn btn-sm" onClick={() => void act("pause", c.id)}>Pause</button>}
-    {c.status === "paused" && <button type="button" className="btn btn-sm" onClick={() => void act("resume", c.id)}>Resume</button>}
-    {(c.status === "active" || c.status === "paused") && <button type="button" className="btn btn-sm ob-danger" onClick={() => void act("stop", c.id)}>Stop</button>}
-  </li>; };
-  return <section className="ob-list" aria-label="Your automations">
-    <h3>Your automations <span className="ob-count">{running.length}</span></h3>
-    {!running.length ? <p className="ob-hint">Nothing running. Saved automations appear here with their next run.</p> : <ul>{running.map(row)}</ul>}
-    {done.length > 0 && <><button type="button" className="ob-link" onClick={() => setShowDone((v) => !v)}>{showDone ? "Hide" : "Show"} sent and stopped ({done.length})</button>{showDone && <ul>{done.slice(0, 40).map(row)}</ul>}</>}
+  const tally = (c: CommCampaign) => <span className="ob-tally"><span title="Sent / handed off">✓ {n(c.id, SENT)}</span><span title="Waiting">⏳ {n(c.id, WAIT)}</span><span title="Failed, skipped or cancelled">✕ {n(c.id, BAD)}</span></span>;
+  const who = (c: CommCampaign) => (c.audience.source ? (c.audience.source === "imds" ? "IMDS outstanding (live)" : "Judgement follow-up (live)") : c.audience.contactIds.length + " recipient(s)");
+  return <section className="ob-list ob-autos" aria-label="Your automations">
+    <h3>Your automations</h3>
+    <h4>Scheduled <span className="ob-count">{scheduled.length}</span></h4>
+    {!scheduled.length ? <p className="ob-hint">Nothing scheduled. Choose “Once, later” or “Repeat” in step 4 and press Save automation.</p> :
+      <div className="table-scroll ob-table ob-table-sm"><table className="register-table" aria-label="Scheduled automations"><thead><tr><th scope="col">Name</th><th scope="col">When</th><th scope="col">Next run</th><th scope="col">Recipients</th><th scope="col">Sent</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+        <tbody>{scheduled.map((c) => { const nx = c.status === "active" ? nextRuns(c.schedule, 1)[0] : null; return <tr key={c.id}>
+          <td><b>{c.name}</b></td><td>{describeWhen(c)}</td><td><b>{nx ? wib(nx) : c.status === "paused" ? "paused" : "—"}</b></td><td>{who(c)}{c.limits ? <div className="ob-hint">max {c.limits.dailyCap}/day</div> : null}</td><td>{tally(c)}</td>
+          <td><span className={"status " + (c.status === "active" ? "status-green" : "status-amber")}>{c.status === "active" ? "on" : "paused"}</span></td>
+          <td className="ob-acts">{onEdit && <button type="button" className="btn btn-sm" onClick={() => onEdit(c)}>Edit</button>}
+            {c.status === "active" ? <button type="button" className="btn btn-sm" onClick={() => void act({ action: "pause", id: c.id }, () => "Paused.", "p" + c.id)}>Pause</button> : <button type="button" className="btn btn-sm" onClick={() => void act({ action: "resume", id: c.id }, () => "Resumed.", "r" + c.id)}>Resume</button>}
+            <button type="button" className="btn btn-sm ob-danger" onClick={() => { if (window.confirm(`Stop “${c.name}”? Messages still waiting are cancelled.`)) void act({ action: "cancel-send", id: c.id }, (j) => `Stopped${j.cancelled ? `; ${j.cancelled} waiting message(s) cancelled` : ""}.`, "s" + c.id); }}>Stop</button></td>
+        </tr>; })}</tbody></table></div>}
+    <h4>Waiting to be sent <span className="ob-count">{waiting.length}</span></h4>
+    {!waiting.length ? <p className="ob-hint">Nothing waiting.</p> : <ul>{waiting.map((c) => { const w = whyWaiting(c, jobsOf(c.id).filter((j) => WAIT.includes(j.status)), data); return <li key={c.id}>
+      <div><b>{c.name}</b><span className="ob-hint">{describeWhen(c)} · {who(c)}</span><span className={"ob-why ob-why-" + w.tone}>{w.text}</span></div>{tally(c)}
+      <button type="button" className="btn btn-sm ob-danger" disabled={busy === "c" + c.id} onClick={() => void act({ action: "cancel-send", id: c.id }, (j) => `Cancelled ${j.cancelled} waiting message(s).`, "c" + c.id)}>Cancel</button></li>; })}</ul>}
+    <div className="ob-row ob-hist-h"><h4>History <span className="ob-count">{history.length}</span></h4>
+      {history.length > 0 && <button type="button" className="btn btn-sm ob-danger ob-push" disabled={!!busy} onClick={() => { if (window.confirm(`Delete all ${history.length} finished or stopped sends and their log? This cannot be undone.`)) void act({ action: "clear-finished", purpose }, (j) => `Deleted ${j.deleted}${j.kept ? `; ${j.kept} kept because messages are still waiting` : ""}.`, "clear"); }}>Clear history</button>}</div>
+    {!history.length ? <p className="ob-hint">No finished sends. Finished sends older than 30 days are removed automatically.</p> : <ul>{history.slice(0, 50).map((c) => <li key={c.id}>
+      <div><b>{c.name}</b><span className="ob-hint">{describeWhen(c)} · {who(c)}</span></div>{tally(c)}
+      <span className="status status-gray">{c.status === "completed" ? "done" : c.status}</span>
+      {onEdit && <button type="button" className="btn btn-sm" onClick={() => onEdit(c, true)}>Copy</button>}
+      <button type="button" className="btn btn-sm ob-danger" disabled={busy === "d" + c.id} onClick={() => void act({ action: "delete-sends", ids: [c.id] }, (j) => (j.deleted ? "Deleted with its log." : "Kept: messages are still waiting (cancel them first)."), "d" + c.id)}>Delete</button></li>)}</ul>}
     <NoteLine note={note}/>
   </section>;
 }

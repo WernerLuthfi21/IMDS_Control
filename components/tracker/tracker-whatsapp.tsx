@@ -146,14 +146,14 @@ export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady =
     setBusy(mode); setAutoNote(null);
     try {
       const up = files.length ? await uploadFiles(files) : [];
-      const j = await commCall<{ queued?: number; note?: string; skipped?: { name: string; reason: string }[]; recipients?: number }>({ action: "quick-send", scope: "tracker", channel: "whatsapp", mode, name: "Tracker WhatsApp blast", body: "{msg}", recipients, files: up, testTo: myWa, schedule: when });
+      const j = await commCall<{ queued?: number; note?: string; skipped?: { name: string; reason: string }[]; recipients?: number }>({ action: "quick-send", scope: "tracker", channel: "whatsapp", mode, name: "Tracker WhatsApp blast", body: "{msg}", recipients, files: up, testTo: myWa, schedule: when, urgent: mode === "now" });
       setAutoNote({ k: "ok", t: mode === "schedule" ? `Scheduled for ${j.recipients} recipient(s).` : (mode === "test" ? "Test: " : "") + (j.note || `${j.queued} queued.`) + (j.skipped?.length ? ` Skipped ${j.skipped.length}: ${j.skipped.slice(0, 3).map((x) => x.name + " (" + x.reason + ")").join("; ")}` : "") });
       if (mode !== "test") { setSel((s) => ({ ...s, ...Object.fromEntries(picked.map((g) => [g.name, false])) })); setFiles([]); onSent?.(); }
     } catch (e) { setAutoNote({ k: "err", t: (e as Error).message }); } finally { setBusy(""); }
   }
   return <section className="trk-panel trk-wa" aria-label={auto ? "WhatsApp automate" : "WhatsApp blast"}>
     <div className="trk-wa-top">
-      <p className="trk-muted">{auto ? <>Automatic: the <b>WA Relay</b> on your PC sends every selected supplier its own message (and the files), one by one within working hours and the daily limit. Anyone who replies STOP is never messaged again.</> : <>Free: each message opens in WhatsApp with the text filled in, and you press <b>Send</b> there. No paid API, no robot on your number. A supplier only ever sees its own parts.</>}</p>
+      <p className="trk-muted">{auto ? <>Automatic: the <b>WA Relay</b> on your PC sends every selected supplier its own message (and the files), one by one with a random pause and the daily limit of the Sender settings. “Blast now” goes right away, even outside the sending hours. Anyone who replies STOP is never messaged again.</> : <>Free: each message opens in WhatsApp with the text filled in, and you press <b>Send</b> there. No paid API, no robot on your number. A supplier only ever sees its own parts.</>}</p>
       <div className="trk-chips" role="radiogroup" aria-label="WhatsApp message type">
         <button type="button" role="radio" className="trk-chip" aria-checked={kind === "supplier"} onClick={() => setKind("supplier")}>Per supplier</button>
         <button type="button" role="radio" className="trk-chip" aria-checked={kind === "community"} onClick={() => setKind("community")}>Community message</button>
@@ -211,7 +211,7 @@ export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady =
         </div>
       </div>
       {auto ? <div className="trk-wa-dock ob-dock">
-        <span><b>{count ? `${count} WhatsApp message${count === 1 ? "" : "s"} to ${picked.length} supplier${picked.length === 1 ? "" : "s"}` : "Select suppliers"}</b><small className="trk-muted">{relayReady ? " Sent by the WA Relay, 25–75 s apart, working hours only." : " Connect the WhatsApp sender above first."}</small></span>
+        <span><b>{count ? `${count} WhatsApp message${count === 1 ? "" : "s"} to ${picked.length} supplier${picked.length === 1 ? "" : "s"}` : "Select suppliers"}</b><small className="trk-muted">{relayReady ? " Sent by the WA Relay right away, one by one with a random pause." : " Connect the WhatsApp sender above first."}</small></span>
         <SendBar busy={busy} disabled={!relayReady || !count} count={count} onTest={() => void blast("test")} onNow={() => void blast("now")} onSchedule={(w) => void blast("schedule", w)} allowRecurring={false}/>
         <NoteLine note={autoNote}/>
       </div> : <div className="trk-wa-dock">

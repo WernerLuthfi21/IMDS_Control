@@ -93,8 +93,7 @@ export async function POST(request: NextRequest) {
       case "heartbeat": {
         if (relay.id) await db.from("comm_relays").update({ last_seen_at: new Date().toISOString(), connected: Boolean(b.connected), qr: b.connected ? null : undefined,
           number_masked: String(b.number || "").replace(/\d(?=\d{3})/g, "•") || null, sent_today: Number(b.sentToday) || 0, daily_cap: Number(b.dailyCap) || 0, version: String(b.version || "") }).eq("id", relay.id);
-        await db.from("audit_events").insert({ actor_id: null, action: "COMM_RELAY_HEARTBEAT", entity_type: "comm", entity_id: null,
-          metadata: { connected: Boolean(b.connected), number: String(b.number || "").replace(/\d(?=\d{3})/g, "•"), sentToday: Number(b.sentToday) || 0, dailyCap: Number(b.dailyCap) || 0, version: String(b.version || "") } });
+        // No audit row per heartbeat (every 5 minutes): the relay row keeps the latest state.
         let settings = RELAY_DEFAULTS;
         if (relay.id) {
           const { data: row } = await db.from("comm_relays").select("settings,replaces").eq("id", relay.id).maybeSingle();

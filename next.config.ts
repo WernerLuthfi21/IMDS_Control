@@ -17,7 +17,9 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       // App pages: the CSP with a per-request nonce comes from proxy.ts; API routes need no CSP.
-      { source: "/((?!imds-tracker).*)", headers: securityHeaders({ dev, supabaseUrl, csp: false }) },
+      { source: "/((?!imds-tracker|embed/).*)", headers: securityHeaders({ dev, supabaseUrl, csp: false }) },
+      // Pages shown inside the Tracker (same origin): SAMEORIGIN framing, CSP frame-ancestors 'self' from proxy.ts.
+      { source: "/embed/:path*", headers: securityHeaders({ dev, supabaseUrl, csp: false, embed: true }) },
       { source: "/imds-tracker/:path*", headers: securityHeaders({ dev, supabaseUrl, tracker: true }) },
       { source: "/imds-tracker", headers: securityHeaders({ dev, supabaseUrl, tracker: true }) }
     ];
