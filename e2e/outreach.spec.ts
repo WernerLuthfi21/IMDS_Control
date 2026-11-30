@@ -7,7 +7,7 @@ function stub() {
   async function handle(page: Page) {
     await page.route("**/api/comm", async (route) => {
       const req = route.request();
-      if (req.method() === "GET") return route.fulfill({ json: { role: "admin", provider: { mode: "relay", relays: [{ id: "r1", name: "WA Relay", createdAt: "2026-11-29T00:00:00Z", lastSeen: "2026-11-30T01:00:00Z", connected: true, number: "62812•••111", sentToday: 2, dailyCap: 40, version: "1", qr: null }] }, campaigns: st.campaigns, jobs: [] } });
+      if (req.method() === "GET") return route.fulfill({ json: { role: "admin", provider: { mode: "relay", relays: [{ id: "r1", name: "WA Relay", createdAt: "2026-11-29T00:00:00Z", lastSeen: new Date().toISOString(), connected: true, number: "62812•••111", sentToday: 2, dailyCap: 40, version: "1", qr: null }] }, campaigns: st.campaigns, jobs: [] } });
       if ((req.headers()["content-type"] || "").startsWith("multipart/form-data")) { st.uploads++; return route.fulfill({ json: { id: "f-" + st.uploads, version: 1, name: "agenda.pdf", mime: "application/pdf", size: 9, sha256: "x".repeat(64) } }); }
       const b = req.postDataJSON(); st.posts.push(b);
       if (b.action === "audience-preview") return route.fulfill({ json: { contacts: [
