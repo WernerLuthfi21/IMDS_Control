@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-11-30 · Follow-up: phone layout, Tracker light / dark, no STOP line, confirm before sending, fill-in fields, better recipient picker
+
+- WhatsApp messages no longer end with "Balas STOP …" (owner decision 2026-11-30); a STOP reply is still honoured.
+- Blast now / Save automation (and the Tracker WhatsApp blast) first show a summary: how many, from which number or mailbox, when, the recipients and the first message exactly as it arrives; Cancel sends nothing.
+- "Fill in the fields": every {field} in the message with how many recipients have it from the database; type a fallback for the gaps or the same text for everyone. Custom templates use {message}, {event}, {date}, {place} instead of "[Tulis pesan Anda di sini]"; a hint left in the text blocks sending. Own fields such as {deadline} are allowed. `quick-send` `defaults`; an empty database value no longer hides a fallback.
+- Pick from database: lists IMDS outstanding and Judgement follow-up (with their fields) next to Directory, Judgement PICs and Sent before, counts per list, filter by supplier and role, one person per supplier, one row per number in "Everyone"; opens as a bottom sheet on phones.
+- Safety settings fold into one line ("Max 40 per day · … · Change"); Now (blast) stays the default.
+- Phones: Follow-up menu fits the screen (3 scopes, swipeable sections, Manual / Automate halves), confirm as a bottom sheet with big buttons. Follow-up inside the purple Tracker follows the Tracker's own light / dark switch (no black box in light mode). Tracker model page: supplier names no longer overlap the bars on phones.
+
 ## 2026-11-30 · Follow-up: check before sending, live "Sent ✓" status, manual confirmation, phone app
 
 - Check before sending (`lib/outreach/precheck.ts`, Manual and Automate): misspelt `{field}` with "Did you mean …?" and a one-tap Fix, double / unclosed / spaced braces, unknown fields, empty text or subject, WhatsApp over 4,000 characters, unreadable lines, landline numbers. Errors lock the send buttons. Recipients without a value: skip them (default) or send with the field blank (`quick-send` `blankMissing`). The Tracker WhatsApp blast refuses messages that still contain `{…}`.

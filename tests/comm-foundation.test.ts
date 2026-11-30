@@ -314,6 +314,7 @@ describe("WhatsApp relay (free path, SYNTHETIC)", () => {
     expect(["STOP", " berhenti ", "Unsubscribe!"].every(isOptOut)).toBe(true);
     expect(isOptOut("stop sending the PDF please")).toBe(false);
     expect(relayText("Halo", undefined, true)).toBe("Halo\n\nBalas STOP jika tidak ingin menerima pesan ini lagi.");
+    expect(relayText("Halo", "TMMIN", false)).toBe("Halo\n\nTMMIN");
   });
   it("claim → send → result: consent re-checked, sent once, receipts move forward, failures map safely", async () => {
     const { RELAY_CAPS, toSendResult } = await import("@/lib/comm/relay");

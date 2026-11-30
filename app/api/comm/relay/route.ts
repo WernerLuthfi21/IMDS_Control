@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
         const limit = urgentOnly ? 10 : Math.max(1, Math.min(5, Number(b.limit) || 1));
         const ready = await prepareBatch(store, RELAY_CAPS, { ...opts, urgentOnly, batch: limit, fileBytes: (f) => store.fileBytes(f) }, rep);
         return NextResponse.json({ items: ready.map((p) => ({ jobId: p.job.id, token: p.token, attempt: p.job.attempts, to: p.to, campaign: p.campaign.name,
-          text: relayText(p.request.rendered.body, p.request.rendered.footer, true),
+          text: relayText(p.request.rendered.body, p.request.rendered.footer, false),
           files: p.files.map((f) => ({ name: f.name, mime: f.mime, base64: f.bytes ? Buffer.from(f.bytes).toString("base64") : null })) })), report: rep, urgentOnly }, { headers: { "Cache-Control": "no-store" } });
       }
       case "result": {

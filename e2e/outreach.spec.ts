@@ -2,6 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { auditContrast } from "./contrast";
 
 // SYNTHETIC stand-ins for the APIs behind Follow-up & Campaigns. Nothing is sent: every POST is recorded and answered.
+/** Blast now / Save automation first show what will happen; confirm it in the dialog. */
+async function confirmSend(page: Page, label: RegExp = /^Send \d+ now$/) {
+  const d = page.getByRole("dialog");
+  await expect(d.getByLabel("Message preview")).toBeVisible();
+  await d.getByRole("button", { name: label }).click();
+}
+
 function stub() {
   const st = { posts: [] as Record<string, unknown>[], uploads: 0, templatesPut: [] as Record<string, unknown>[], followups: [] as Record<string, unknown>[], campaigns: [] as Record<string, unknown>[] };
   async function handle(page: Page) {
@@ -50,12 +57,14 @@ test("Custom (yellow) WhatsApp automate: typed numbers, dropped file, test to me
   await expect(page.getByText(/Connected · 62812•••111/)).toBeVisible();
   await page.getByLabel(/WhatsApp numbers · one per line/).fill("Rina, 0812 3456 7890\n+62 813 1111 2222\nnot a number");
   await expect(page.getByText("Not understood: not a number")).toBeVisible();
+  await page.getByLabel("Text for {message}").fill("Mohon update IMDS minggu ini.");
   await page.getByLabel("Attach files").setInputFiles({ name: "agenda.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 synthetic") });
   await expect(page.getByRole("list", { name: "Attached files" })).toContainText("agenda.pdf");
   await page.getByLabel("Your WhatsApp number (for the test)").fill("0812 9999 0000");
   await page.getByRole("button", { name: "Send test to me" }).click();
   await expect(page.getByText(/^Test: 1 queued/)).toBeVisible();
   await page.getByRole("button", { name: /Blast now · 2/ }).click();
+  await confirmSend(page);
   await expect(page.getByText(/^2 queued for the WhatsApp relay/)).toBeVisible();
   const sends = be.st.posts.filter((p) => p.action === "quick-send");
   expect(sends.map((p) => p.mode)).toEqual(["test", "now"]);
@@ -68,6 +77,7 @@ test("Custom e-mail manual: Outlook draft per recipient with the dropped file at
   const be = stub(); await be.handle(page);
   await page.goto("/follow-up#custom/email/manual");
   await page.getByLabel(/E-mail addresses · one per line/).fill("Rina Wati, rina@seals.example.invalid");
+  await page.getByLabel("Text for {message}").fill("Please update IMDS this week.");
   await page.getByLabel("Attach files").setInputFiles({ name: "agenda.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 synthetic") });
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Outlook draft" }).click()]);
   expect(dl.suggestedFilename()).toBe("draft-Rina-Wati.eml");
@@ -85,6 +95,7 @@ test("Judgement WhatsApp automate: the list comes ready from the database; blast
   await expect(page.getByText("1 without WhatsApp number")).toBeVisible();
   await expect(page.getByRole("radio", { name: /refreshed before every run/ })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("button", { name: /Blast now · 1/ }).click();
+  await confirmSend(page);
   await expect(page.getByText(/1 queued/)).toBeVisible();
   const send = be.st.posts.find((p) => p.action === "quick-send")!;
   expect(send).toMatchObject({ scope: "judgement", channel: "whatsapp", mode: "now", source: "judgement", live: true, urgent: true });
@@ -102,14 +113,17 @@ test("Judgement e-mail manual records the follow-up for the picked record; sched
   // Custom e-mail → Automate → weekly schedule.
   await page.goto("/follow-up#custom/email/auto");
   await page.getByLabel(/E-mail addresses · one per line/).fill("andi@seals.example.invalid");
+  await page.getByLabel("Text for {message}").fill("Weekly reminder.");
   await page.getByRole("radio", { name: "Repeat" }).click();
   await page.getByLabel("How often").selectOption("biweekly");
   await page.getByRole("button", { name: "Fri", exact: true }).click();
   await page.getByLabel("Time (WIB)").fill("13:30");
+  await page.getByText("Change", { exact: true }).click();
   await page.getByLabel(/Max messages per day/).fill("25");
   await expect(page.getByText(/Every 2 weeks on Mon, Fri · 13:30 WIB · max 25\/day/)).toBeVisible();
   await expect(page.getByText(/^Next: /)).toBeVisible();
   await page.getByRole("button", { name: "Save automation" }).click();
+  await confirmSend(page, /^Save automation$/);
   await expect(page.getByText(/Automation saved/)).toBeVisible();
   await expect(page.getByRole("region", { name: "Your automations" })).toContainText("Every 2 weeks on Mon, Fri · 13:30 WIB");
   const saved = be.st.posts.find((p) => p.mode === "schedule")!;
@@ -141,17 +155,29 @@ for (const theme of ["light", "dark"] as const) test(`Follow-up & Campaigns pass
   }
 });
 
-test("Custom: pick recipients from the database (Directory, Judgement PICs, sent before)", async ({ page }) => {
+test("Custom: pick recipients from the database — lists, supplier and role filters", async ({ page }) => {
   const be = stub(); await be.handle(page);
   await page.goto("/follow-up#custom/email/manual");
   await page.getByRole("button", { name: "Pick from database" }).click();
   const box = page.getByRole("dialog", { name: "Pick recipients from the database" });
+  await box.getByRole("radio", { name: /Judgement follow-up/ }).click();
   await expect(box.getByText("rina@seals.example.invalid")).toBeVisible();
-  await box.getByPlaceholder("Search name, supplier, role…").fill("synthetic seals");
-  await box.getByRole("checkbox", { name: /Rina/ }).first().check();
+  await box.getByLabel("Supplier", { exact: true }).selectOption("PT Synthetic Seals");
+  await box.getByLabel("One person per supplier").check();
+  await box.getByRole("checkbox", { name: /Rina/ }).check();
   await box.getByRole("button", { name: /Add 1 recipient/ }).click();
   await expect(page.getByRole("list", { name: "Picked recipients" })).toContainText("Rina");
-  await expect(page.getByText("draft-Rina.eml").or(page.getByRole("button", { name: "Outlook draft" }))).toBeVisible();
+  // The list brings its {fields}: the Judgement values travel with the recipient.
+  await page.getByLabel("Message", { exact: true }).fill("Hi {name}, parts {partNo} by {deadline}.");
+  const fields = page.getByRole("group", { name: "Fill in the fields" });
+  await expect(fields).toContainText("{partNo}"); await expect(fields).toContainText("all 1");
+  await expect(fields).toContainText("0 of 1 · 1 missing");
+  await fields.getByLabel("Text for {deadline}").fill("5 December");
+  await expect(fields).toContainText("1 get your text");
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Outlook draft" }).click()]);
+  const eml = await (await dl.createReadStream()).toArray().then((c) => Buffer.concat(c).toString());
+  const plain = Buffer.from((eml.split("Content-Type: text/plain; charset=UTF-8")[1] || "").split(/\r?\n\r?\n/)[1].replace(/\s+/g, ""), "base64").toString("utf8");
+  expect(plain).toContain("SYN-0001, SYN-0003"); expect(plain).toContain("5 December");
 });
 
 test("Check before sending: a misspelt {field} blocks, one tap fixes it; delivery shows Sent ✓ and fixes a wrong number", async ({ page }) => {
@@ -168,6 +194,7 @@ test("Check before sending: a misspelt {field} blocks, one tap fixes it; deliver
   await expect(text).toHaveValue("Hello {name}, please check.");
   await expect(box).toContainText("Looks good");
   await page.getByRole("button", { name: /Blast now · 2/ }).click();
+  await confirmSend(page);
   const del = page.getByRole("region", { name: "Delivery of this send" });
   await expect(del).toContainText("1 sent · 1 not sent");
   await expect(del).toContainText("Delivered ✓✓");
@@ -207,13 +234,79 @@ for (const theme of ["light", "dark"] as const) test(`Check, delivery and "did y
   expect(await auditContrast(page), "check").toEqual([]);
   await page.getByLabel("Message", { exact: true }).fill("Hello {name}");
   await page.getByRole("button", { name: /Blast now · 3/ }).click();
+  await confirmSend(page);
   await expect(page.getByRole("region", { name: "Delivery of this send" })).toContainText("Not on WhatsApp");
   expect(await auditContrast(page), "delivery").toEqual([]);
   await page.goto("/follow-up#custom/whatsapp/manual");
   await page.getByLabel(/WhatsApp numbers · one per line/).fill("Rina, 0812 3456 7890");
+  await page.getByLabel("Text for {message}").fill("Mohon update IMDS.");
   const link = page.getByRole("link", { name: "Open WhatsApp" });
   await link.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault()));
   await link.click();
   await expect(page.getByRole("group", { name: "Did you press Send for Rina?" })).toBeVisible();
   expect(await auditContrast(page), "confirm").toEqual([]);
 });
+
+test("Blast now asks first: who, from which number, when, and the first message as it will arrive", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.goto("/follow-up#custom/whatsapp/auto");
+  await page.getByLabel(/WhatsApp numbers · one per line/).fill("Rina, 0812 3456 7890");
+  await page.getByLabel("Message", { exact: true }).fill("Selamat siang {name},\n\n[Tulis pesan Anda di sini]");
+  await expect(page.getByRole("group", { name: "Check before sending" })).toContainText("Replace “[Tulis pesan Anda di sini]”");
+  await expect(page.getByRole("button", { name: /Blast now/ })).toBeDisabled();
+  await page.getByLabel("Message", { exact: true }).fill("Selamat siang {name},\n\nMohon update IMDS hari ini.");
+  await page.getByRole("button", { name: /Blast now · 1/ }).click();
+  const d = page.getByRole("dialog");
+  await expect(d).toContainText("from WhatsApp 62812•••111");
+  await expect(d.getByLabel("Message preview")).toHaveText("Selamat siang Rina,\n\nMohon update IMDS hari ini.");
+  await d.getByRole("button", { name: "Cancel" }).click();
+  expect(be.st.posts.filter((p) => p.action === "quick-send")).toEqual([]);
+  await page.getByRole("button", { name: /Blast now · 1/ }).click();
+  await confirmSend(page);
+  await expect(page.getByRole("region", { name: "Delivery of this send" })).toBeVisible();
+  expect(be.st.posts.filter((p) => p.action === "quick-send")).toHaveLength(1);
+});
+
+for (const theme of ["light", "dark"] as const) test(`Fields, picker and confirm pass the contrast audit in ${theme}`, async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.addInitScript((t) => { try { localStorage.setItem("imds-theme", t); } catch { /* blocked */ } }, theme);
+  await page.goto("/follow-up#custom/whatsapp/auto");
+  await page.getByLabel(/WhatsApp numbers · one per line/).fill("Rina, 0812 3456 7890");
+  await page.getByLabel("Message", { exact: true }).fill("Hi {name}, by {deadline}");
+  await expect(page.getByRole("group", { name: "Fill in the fields" })).toBeVisible();
+  await page.getByRole("button", { name: "Pick from database" }).click();
+  await expect(page.getByRole("dialog", { name: "Pick recipients from the database" }).getByText("Rina").first()).toBeVisible();
+  expect(await auditContrast(page), "fields + picker").toEqual([]);
+  await page.getByRole("dialog", { name: "Pick recipients from the database" }).getByRole("button", { name: "Close", exact: true }).first().click();
+  await page.getByRole("group", { name: "Fill in the fields" }).getByLabel("Text for {deadline}").fill("Friday");
+  await page.getByRole("button", { name: /Blast now · 1/ }).click();
+  await expect(page.getByRole("dialog").getByLabel("Message preview")).toBeVisible();
+  expect(await auditContrast(page), "confirm").toEqual([]);
+});
+
+test("Phone: the menu fits, the picker opens as a sheet, the send button stays in reach", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/follow-up#custom/whatsapp/auto");
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(over).toBeLessThanOrEqual(1);
+  await page.getByRole("button", { name: "Pick from database" }).click();
+  const box = page.getByRole("dialog", { name: "Pick recipients from the database" });
+  const r = await box.boundingBox(); expect(r && Math.round(r.x)).toBe(0); expect(r && Math.round(r.width)).toBe(390);
+});
+
+test("Follow-up inside the Tracker follows the Tracker's light / dark switch, not the phone's", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/follow-up");
+  await page.evaluate(() => {
+    document.documentElement.setAttribute("data-theme", "light");
+    const f = document.createElement("iframe"); f.id = "fu-test"; f.src = "/embed/tracker-followup"; f.style.cssText = "width:390px;height:600px"; document.body.appendChild(f);
+  });
+  const frame = page.frameLocator("#fu-test");
+  await expect(frame.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+  await expect(frame.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("#fu-test")).toHaveCSS("color-scheme", "dark");
+});
+

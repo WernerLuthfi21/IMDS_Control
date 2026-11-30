@@ -379,7 +379,7 @@ async function quickSend(b: Body, db: Db, userId: string, role: string | null, e
   const senders = parseSenders(process.env.FOLLOWUP_SENDERS), sender = channel === "email" && b.sender ? senders.find((x) => x.email === String(b.sender))?.email : undefined;
   if (channel === "email" && b.sender && !sender) return bad("That sender mailbox is not on the allowed list (FOLLOWUP_SENDERS). Nothing was sent.", 422);
   try { q = buildQuick({ scope, channel, mode, name: String(b.name || ""), subject: String(b.subject || ""), body: String(b.body || ""), recipients, files: (b.files as FileRef[]) || [], testTo: String(b.testTo || (channel === "email" ? email || "" : "")), schedule: b.schedule as QuickInput["schedule"],
-    source: source && b.live !== false ? source : undefined, urgent: Boolean(b.urgent), safety: (b.safety as QuickInput["safety"]) || undefined, sender, blankMissing: Boolean(b.blankMissing) }, userId, new Date()); }
+    source: source && b.live !== false ? source : undefined, urgent: Boolean(b.urgent), safety: (b.safety as QuickInput["safety"]) || undefined, sender, blankMissing: Boolean(b.blankMissing), defaults: b.defaults && typeof b.defaults === "object" ? (b.defaults as Record<string, string>) : undefined }, userId, new Date()); }
   catch (e) { return bad(e instanceof Error ? e.message : String(e), 422); }
   // IMDS suppliers keep their stable ids so a recurring run refreshes their parts; other contacts are upserted.
   const imdsIds = new Map(recipients.filter((r) => (r as { id?: string }).id).map((r) => [normalizeAddress(channel, r.address), String((r as { id?: string }).id)]));

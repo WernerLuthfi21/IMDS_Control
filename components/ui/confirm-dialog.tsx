@@ -14,6 +14,8 @@ export type ConfirmRequest = {
   items?: string[];
   confirmLabel: string;
   tone?: "default" | "danger";
+  /** A message preview shown as it will arrive (line breaks kept). */
+  preview?: string;
   /** When set, the confirm button stays disabled until this exact text is typed. */
   typeToConfirm?: string;
 };
@@ -35,7 +37,12 @@ export function ConfirmHost() {
   const [typed, setTyped] = useState("");
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { open = (r) => { setTyped(""); setReq(r); }; return () => { open = null; }; }, []);
-  useEffect(() => { const d = ref.current; if (req && d && !d.open) d.showModal(); }, [req]);
+  useEffect(() => {
+    const d = ref.current; if (!req || !d || d.open) return;
+    d.showModal();
+    // In a frame that is as tall as its content (Follow-up inside the Tracker), bring the dialog into the visible area.
+    if (window.parent !== window) try { d.scrollIntoView({ block: "center" }); } catch { /* not supported */ }
+  }, [req]);
   const close = (ok: boolean) => { const r = req; ref.current?.close(); setReq(null); r?.resolve(ok); };
   const blocked = Boolean(req?.typeToConfirm) && typed.trim() !== req?.typeToConfirm;
   return <dialog ref={ref} className={"cfm" + (req?.tone === "danger" ? " danger" : "")} aria-labelledby="cfm-title" aria-describedby="cfm-body"
@@ -43,6 +50,7 @@ export function ConfirmHost() {
     {req && <form method="dialog" onSubmit={(e) => { e.preventDefault(); if (!blocked) close(true); }}>
       <h2 id="cfm-title">{req.tone === "danger" && <AlertTriangle size={18} aria-hidden="true"/>} {req.title}</h2>
       {req.body && <p id="cfm-body" className="cfm-body">{req.body}</p>}
+      {req.preview && <pre className="cfm-preview" aria-label="Message preview">{req.preview}</pre>}
       {req.items && req.items.length > 0 && <ul className="cfm-items">{req.items.map((i) => <li key={i}>{i}</li>)}</ul>}
       {req.typeToConfirm && <label className="cfm-type">Type <b>{req.typeToConfirm}</b> to confirm
         <input autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} inputMode="numeric" autoComplete="off"/></label>}

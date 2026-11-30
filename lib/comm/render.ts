@@ -5,7 +5,9 @@ export type Rendered = { subject?: string; body: string; params?: string[]; foot
 
 /** Values available for a contact: its attributes plus name / email / phone, then campaign-level values. */
 export function valuesFor(contact: Contact, campaignValues: Record<string, string> = {}): Record<string, string> {
-  return { ...campaignValues, ...contact.attributes, name: contact.name, email: contact.email || "", phone: contact.phone || "" };
+  // An empty attribute does not hide the campaign's fallback value ("Fill in the fields").
+  const own = Object.fromEntries(Object.entries(contact.attributes || {}).filter(([, v]) => String(v ?? "").trim() !== ""));
+  return { ...campaignValues, ...own, name: contact.name, email: contact.email || "", phone: contact.phone || "" };
 }
 
 const fillBraces = (t: string, v: Record<string, string>) => t.replace(/\{([a-z0-9_]+)\}/gi, (m, k: string) => (k in v ? v[k] : m));

@@ -12,7 +12,9 @@ import { fill, type Channel, type OutreachTemplate, type Scope } from "@/lib/out
 import { commCall, DropZone, firstTemplate, MessageEditor, NoteLine, Step, Steps, uploadFiles, type Msg, type Note } from "./kit";
 import { RecipientPicker } from "./recipient-picker";
 import { Delivery, PrecheckBox } from "./delivery";
-import { applyFix, precheck } from "@/lib/outreach/precheck";
+import { applyFix, bakeFills, fallbackValues, precheck, withFills, type FieldFill } from "@/lib/outreach/precheck";
+import { FieldsBox } from "./fields";
+import { confirmAction } from "@/components/ui/confirm-dialog";
 import { EmailSender, useComm, useEmailFlow, WaSender, type CommCampaign, type CommData } from "./senders";
 
 export type Audience =
@@ -66,6 +68,7 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
   const [myWa, setMyWa] = useState(() => { try { return localStorage.getItem(MY_WA) || ""; } catch { return ""; } });
   useEffect(() => { try { localStorage.setItem(MY_WA, myWa); } catch { /* private mode */ } }, [myWa]);
   const parsed = useMemo(() => parseRecipients(channel, typed), [channel, typed]);
+  const [fills, setFills] = useState<FieldFill>({});
   const [blankMissing, setBlankMissing] = useState(false), [lastSend, setLastSend] = useState<{ ids: string[]; skipped: { name: string; reason: string }[] } | null>(null);
 
   const source = audience.kind === "live" ? audience.source : null;
@@ -80,24 +83,40 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
   const addr = (l: Live) => (channel === "email" ? l.email : l.phone) || "";
   const liveTicked = (live || []).filter((l) => addr(l) && !untick.includes(l.id));
   const useLive = audience.kind === "live" && !fixed && !untick.length;
-  const list: QuickRecipient[] = audience.kind === "live" ? liveTicked.map((l) => ({ name: l.name, address: addr(l), values: l.values }))
+  const base: QuickRecipient[] = audience.kind === "live" ? liveTicked.map((l) => ({ name: l.name, address: addr(l), values: l.values }))
     : uniq(audience.editable ? [...audience.list, ...picked, ...parsed.ok] : audience.list);
+  const list = withFills(base, fills);
+  const out = { subject: bakeFills(msg.subject, fills), body: bakeFills(msg.body, fills) };
   const count = list.length;
   const ready = channel === "email" ? emailOk === true : Boolean(comm.data?.provider?.relays?.some((r) => r.connected) || comm.data?.provider?.mode === "cloud");
   const schedule = scheduleOf(when), runs = nextRuns(schedule);
   const relayHours = comm.data?.provider?.relays?.find((r) => r.connected)?.settings?.hours;
   const kept = editing?.sharedFiles || [];
-  const check = precheck({ scope, channel, subject: msg.subject, body: msg.body, recipients: list, badLines: parsed.bad });
+  const check = precheck({ scope, channel, subject: out.subject, body: out.body, recipients: list, badLines: parsed.bad });
+  const plain = precheck({ scope, channel, subject: msg.subject, body: msg.body, recipients: list });
+  const relay = comm.data?.provider?.relays?.find((r) => r.connected);
 
   async function send(mode: "test" | "now" | "schedule") {
     if (busy) return;
-    if (mode === "now" && !window.confirm(`Send this ${channel === "email" ? "e-mail" : "WhatsApp message"} now to ${count} recipient(s)?`)) return;
     if (mode === "schedule" && when.mode === "once" && !isFuture(when.at)) { setNote({ k: "err", t: "Pick a date and time in the future." }); return; }
+    if (mode !== "test") {
+      // Say exactly what will happen before anything is committed: who, how many, from where, when, and the first message.
+      const first = list[0], v = { name: first?.name || "", ...(first?.values || {}) }, n = list.length;
+      const from = channel === "email" ? (sender ? "from " + sender : "from the flow’s mailbox") + " via Power Automate" : relay?.number ? "from WhatsApp " + relay.number : "from the linked WhatsApp";
+      const whenTxt = mode === "now" ? (channel === "whatsapp" && !safety.urgent && relayHours ? `now (within ${relayHours.from}–${relayHours.to} WIB)` : "now") : schedule ? describeSchedule(schedule) + (runs[0] ? ", first " + wib(runs[0]) : "") : "";
+      const ok = await confirmAction({
+        title: mode === "now" ? `Send ${n} ${channel === "email" ? "e-mail" : "WhatsApp message"}${n === 1 ? "" : "s"} ${channel === "email" ? "" : ""}now?` : editing ? "Save the changes?" : "Save this automation?",
+        body: `${channel === "email" ? "E-mail" : "Sent"} ${from}, ${whenTxt}${audience.kind === "live" && useLive ? ", to the live list (refreshed before each run)" : ""}. ${nFiles ? nFiles + " file(s) attached. " : ""}${check.missing.length && !blankMissing ? "Recipients without a value are skipped. " : ""}First message (to ${first?.name || "—"}):`,
+        preview: (channel === "email" ? "Subject: " + fill(out.subject, v) + "\n\n" : "") + fill(out.body, v),
+        items: list.slice(0, 6).map((r) => r.name + " · " + (channel === "email" ? r.address : "+" + r.address)).concat(n > 6 ? [`…and ${n - 6} more`] : []),
+        confirmLabel: mode === "now" ? `Send ${n} now` : editing ? "Save changes" : "Save automation" });
+      if (!ok) return;
+    }
     setBusy(mode); setNote(null);
     try {
       const up = files.length ? await uploadFiles(files) : [];
-      const j = await commCall<{ campaignId?: string; queued?: number; skipped?: { name: string; reason: string }[]; note?: string; scheduled?: boolean; recipients?: number; live?: boolean }>({ action: "quick-send", scope, channel, mode, blankMissing,
-        name: name || undefined, subject: msg.subject, body: msg.body, files: [...kept, ...up], sender: sender || undefined,
+      const j = await commCall<{ campaignId?: string; queued?: number; skipped?: { name: string; reason: string }[]; note?: string; scheduled?: boolean; recipients?: number; live?: boolean }>({ action: "quick-send", scope, channel, mode, blankMissing, defaults: fallbackValues(fills),
+        name: name || undefined, subject: out.subject, body: out.body, files: [...kept, ...up], sender: sender || undefined,
         ...(audience.kind === "live" ? { source: audience.source, live: useLive, recipients: useLive ? undefined : list } : { recipients: list }),
         testTo: channel === "whatsapp" ? myWa : undefined, schedule: mode === "schedule" ? schedule : undefined, urgent: mode === "now" ? safety.urgent : false,
         safety: { dailyCap: safety.dailyCap, cooldownDays: safety.cooldownDays, hours: safety.anyTime ? null : { from: safety.from, to: safety.to } }, replaces: mode !== "test" && editing ? editing.id : undefined });
@@ -113,7 +132,7 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
   async function resend(rName: string, address: string) {
     const orig = list.find((r) => r.name === rName);
     try {
-      const j = await commCall<{ campaignId?: string; skipped?: { name: string; reason: string }[] }>({ action: "quick-send", scope, channel, mode: "now", urgent: true, blankMissing, name: (name || "Resend") + " · " + rName, subject: msg.subject, body: msg.body, files: kept,
+      const j = await commCall<{ campaignId?: string; skipped?: { name: string; reason: string }[] }>({ action: "quick-send", scope, channel, mode: "now", urgent: true, blankMissing, defaults: fallbackValues(fills), name: (name || "Resend") + " · " + rName, subject: out.subject, body: out.body, files: kept,
         recipients: [{ name: rName, address, values: orig?.values || {} }], safety: { dailyCap: safety.dailyCap, cooldownDays: 0, hours: null } });
       if (j.campaignId) setLastSend((l) => ({ ids: [...(l?.ids || []), j.campaignId!], skipped: [...(l?.skipped || []), ...(j.skipped || [])] }));
       setNote({ k: "ok", t: `Resent to ${rName} (${address}).` });
@@ -161,7 +180,8 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
         </>}
       </Step>
       <Step n={3} title="Message & files">
-        <MessageEditor scope={scope} channel={channel} templates={templates} value={msg} onChange={setMsg} sample={list[0] ? { name: list[0].name, ...(list[0].values || {}) } : undefined}/>
+        <MessageEditor scope={scope} channel={channel} templates={templates} value={msg} onChange={setMsg} sample={list[0] ? { name: list[0].name, ...(list[0].values || {}), ...Object.fromEntries(Object.entries(fills).filter(([, f]) => f.all && f.text.trim()).map(([k, f]) => [k, f.text])) } : undefined}/>
+        <FieldsBox scope={scope} used={plain.used} recipients={base} fills={fills} onChange={setFills}/>
         {kept.length > 0 && <p className="ob-hint">Kept from the saved automation: {kept.map((f) => f.name).join(", ")}</p>}
         <DropZone files={files} onChange={setFiles} max={channel === "whatsapp" ? 3 : 5} maxMb={channel === "whatsapp" ? 16 : 10}/>
       </Step>
@@ -169,6 +189,8 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
         <WhenPicker when={when} setWhen={setWhen} runs={runs}/>
       </Step>
       <Step n={5} title="Safety (anti-spam / anti-ban)">
+        <details className="ob-more">
+          <summary>Max {safety.dailyCap} per day · {safety.cooldownDays ? `skip anyone messaged in the last ${safety.cooldownDays} day(s)` : "never skip"} · {safety.anyTime ? "any time" : `${safety.from}–${safety.to} WIB`}{when.mode === "now" && channel === "whatsapp" && safety.urgent ? " · right away" : ""} <span className="ob-more-edit">Change</span></summary>
         <div className="ob-grid">
           <label className="ob-field">Max messages per day (this automation)<input className="field" type="number" min={1} max={2000} value={safety.dailyCap} onChange={(e) => setSafety({ ...safety, dailyCap: e.target.valueAsNumber || 1 })}/>
             <small className={"ob-hint" + (safety.dailyCap > (channel === "whatsapp" ? 40 : 100) ? " ob-warn" : "")}>Recommended {channel === "whatsapp" ? "40 for WhatsApp" : "up to 100 for e-mail"}. The rest goes the next day.</small></label>
@@ -179,6 +201,7 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
         </div>
         {when.mode === "now" && channel === "whatsapp" && <label className="ob-checks ob-urgent"><input type="checkbox" checked={safety.urgent} onChange={(e) => setSafety({ ...safety, urgent: e.target.checked })}/> <span><b>Send right away</b>, even outside the sender’s hours{relayHours ? ` (${relayHours.from}–${relayHours.to})` : ""} — e.g. to test tonight. Off = it waits for the sending hours.</span></label>}
         {channel === "whatsapp" && <p className="ob-hint">Always on as well: one message at a time with a random pause (Sender settings), the number is checked on WhatsApp first, files after the text, STOP replies are never messaged again.</p>}
+        </details>
       </Step>
       <Step n={6} title="Review and send">
         <p className="ob-summary">{summary}</p>

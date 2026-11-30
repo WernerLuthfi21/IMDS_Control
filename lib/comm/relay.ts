@@ -20,7 +20,7 @@ export function toSendResult(outcome: RelayOutcome, messageId: string | undefine
   return { kind: "timeout_after_send", detail: detail || "Relay lost the connection while sending." };
 }
 
-/** Text the relay sends: the rendered body plus footer; a STOP line so recipients can opt out. */
+/** Text the relay sends: the rendered body plus footer. No STOP line is added (owner decision 2026-11-30); a STOP reply is still honoured. */
 export function relayText(body: string, footer: string | undefined, optOutLine: boolean) {
   return [body, footer, optOutLine ? "Balas STOP jika tidak ingin menerima pesan ini lagi." : ""].filter((x) => x && x.trim()).join("\n\n");
 }

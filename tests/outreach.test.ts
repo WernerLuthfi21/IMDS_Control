@@ -206,9 +206,11 @@ describe("check before sending (precheck)", async () => {
     expect(r.blocking).toBe(true); expect(x.text).toContain("Did you mean {name}?");
     expect(applyFix("Hello {nmae}", x.fix!)).toBe("Hello {name}");
   });
-  it("names the fields when no suggestion is close", () => {
-    const x = precheck({ ...base, body: "Hi {zzzzzzzz}" }).issues.find((i) => i.code === "UNKNOWN_FIELD")!;
-    expect(x.fix).toBeUndefined(); expect(x.text).toContain("{name}");
+  it("treats a field with no close match as the person's own field, to be filled in", () => {
+    const r = precheck({ ...base, body: "Hi {zzzzzzzz}" });
+    expect(r.issues.some((i) => i.code === "UNKNOWN_FIELD")).toBe(false);
+    expect(r.issues.find((i) => i.code === "NO_VALUE")?.text).toContain("Fill in the fields"); expect(r.used).toContain("zzzzzzzz");
+    expect(precheck({ ...base, body: "Hi {zzzzzzzz}", recipients: [{ name: "Rina", address: "6281234567890", values: { zzzzzzzz: "x" } }] }).blocking).toBe(false);
   });
   it("fixes double braces, spaces and an unclosed brace without touching a correct one", () => {
     const body = "Hi {{name}}, { name } and {name\nok {name}";
@@ -243,4 +245,32 @@ describe("quick send: send with the field left blank", () => {
     const q = buildQuick({ scope: "custom", channel: "whatsapp", mode: "now", name: "B", body: "Hi {partNo}", recipients: [{ name: "Rina", address: "081234567890" }] }, "u1", now);
     expect((q.revision as TemplateRevision).variables.some((v) => v.required)).toBe(true);
   });
+});
+
+describe("fill in the fields, template hints, no STOP line", async () => {
+  const { precheck, withFills, bakeFills, fallbackValues } = await import("@/lib/outreach/precheck");
+  const { valuesFor } = await import("@/lib/comm/render");
+  const { relayText } = await import("@/lib/comm/relay");
+  it("blocks a template hint left in the text", () => {
+    const r = precheck({ scope: "custom", channel: "whatsapp", subject: "", body: "Selamat siang {name},\n\n[Tulis pesan Anda di sini]", recipients: [{ name: "A", address: "6281234567890" }] });
+    expect(r.blocking).toBe(true); expect(r.issues.find((i) => i.code === "HINT_LEFT")?.text).toContain("[Tulis pesan Anda di sini]");
+  });
+  it("fallback fills only the gaps; same-for-everyone overrides and is baked into the text", () => {
+    const list = [{ name: "A", address: "1", values: { deadline: "1 Dec" } }, { name: "B", address: "2" }];
+    expect(withFills(list, { deadline: { text: "5 Dec", all: false } }).map((r) => r.values?.deadline)).toEqual(["1 Dec", "5 Dec"]);
+    expect(withFills(list, { deadline: { text: "5 Dec", all: true } }).map((r) => r.values?.deadline)).toEqual(["5 Dec", "5 Dec"]);
+    expect(bakeFills("Due {deadline}, {name}", { deadline: { text: "5 Dec", all: true }, name: { text: "X", all: true } })).toBe("Due 5 Dec, {name}");
+    expect(fallbackValues({ deadline: { text: "5 Dec", all: false }, venue: { text: "Hall", all: true }, blank: { text: " ", all: false } })).toEqual({ deadline: "5 Dec" });
+    const r = precheck({ scope: "custom", channel: "whatsapp", subject: "", body: "Due {deadline}", recipients: withFills(list, { deadline: { text: "5 Dec", all: false } }) });
+    expect(r.missing).toEqual([]); expect(r.used).toEqual(["deadline"]);
+  });
+  it("an empty database value does not hide the campaign fallback", () => {
+    const v = valuesFor({ id: "c", name: "B", email: null, phone: "62", attributes: { deadline: "" } } as never, { deadline: "5 Dec" });
+    expect(v.deadline).toBe("5 Dec");
+  });
+  it("quick send keeps only plain field defaults", () => {
+    const q = buildQuick({ scope: "custom", channel: "whatsapp", mode: "now", name: "B", body: "Due {deadline}", recipients: [{ name: "Rina", address: "081234567890" }], defaults: { deadline: "5 Dec", __urgent: "1", "bad key": "x" } }, "u1", new Date("2026-12-01T03:00:00Z"));
+    expect(q.campaign.values).toEqual({ deadline: "5 Dec" });
+  });
+  it("relay messages carry no STOP line", () => { expect(relayText("Halo", undefined, false)).toBe("Halo"); });
 });
