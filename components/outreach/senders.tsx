@@ -7,7 +7,7 @@ import { commCall, NoteLine, type Note } from "./kit";
 import { RELAY_DEFAULTS, riskOf, type RelaySettings } from "@/lib/comm/relay-settings";
 import type { FileRef, Limits, Schedule } from "@/lib/comm/types";
 
-export type RelayRow = { id: string; name: string; createdAt: string; lastSeen: string | null; connected: boolean; number: string; sentToday: number; dailyCap: number; version: string; qr: string | null; settings?: RelaySettings; outdated?: boolean };
+export type RelayRow = { id: string; name: string; createdAt: string; lastSeen: string | null; connected: boolean; number: string; sentToday: number; dailyCap: number; version: string; qr: string | null; settings?: RelaySettings; outdated?: boolean; state?: string; host?: string; platform?: string; pending?: string | null };
 type Job = { campaign_id?: string; campaignId?: string; status: string };
 export type CommCampaign = { id: string; name: string; purpose: string; channel: "email" | "whatsapp"; status: string; schedule: Schedule; audience: { contactIds: string[]; source?: "imds" | "judgement" };
   revisionId?: string; limits?: Limits; values?: Record<string, string>; sender?: string; sharedFiles?: FileRef[] };
@@ -49,41 +49,71 @@ export function EmailSender({ ok }: { ok: boolean | null }) {
 }
 
 /** WhatsApp sender = WA Relay: download → run on the PC → scan the QR shown here → Connected. */
+const fresh = (iso: string | null | undefined, min: number) => Boolean(iso && Date.now() - Date.parse(iso) < min * 60_000);
+/** WhatsApp sender = WA Relay bot on a PC. One clear status (installer → bot running → WhatsApp linked) with the next
+ *  step, the QR right here, and one-click fixes: show a new QR / link another number, repair or reinstall, remove. */
 export function WaSender({ data, reload }: { data: CommData | null; reload: () => Promise<void> }) {
   const relays = data?.provider?.relays || [], admin = data?.role === "admin";
-  const live = relays.find((r) => r.connected), pending = relays.find((r) => !r.connected);
-  const [busy, setBusy] = useState(false), [note, setNote] = useState<Note>(null), [svg, setSvg] = useState(""), [watch, setWatch] = useState(false);
+  const live = relays.find((r) => r.connected), cur = live || relays[0] || null;
+  const [busy, setBusy] = useState(""), [note, setNote] = useState<Note>(null), [svg, setSvg] = useState("");
   const [files, setFiles] = useState<{ windows: string; unix: string } | null>(null);
-  const qr = pending?.qr || null;
-  useEffect(() => { let on = true; if (qr) QRCode.toString(qr, { type: "svg", margin: 1, width: 220 }).then((x) => { if (on) setSvg(x); }, () => setSvg("")); return () => { on = false; }; }, [qr]);
-  useEffect(() => { if (!watch || live) return; const t = window.setInterval(() => void reload(), 4000), stop = window.setTimeout(() => setWatch(false), 15 * 60_000); return () => { window.clearInterval(t); window.clearTimeout(stop); }; }, [watch, live, reload]);
+  const qr = !live ? relays.find((r) => r.qr)?.qr || null : null;
+  useEffect(() => { let on = true; if (qr) QRCode.toString(qr, { type: "svg", margin: 1, width: 240 }).then((x) => { if (on) setSvg(x); }, () => setSvg("")); return () => { on = false; }; }, [qr]);
+  // While the sender is not linked, refresh every 4 s so the QR and the status appear by themselves.
+  useEffect(() => { if (live || !relays.length) return; const t = window.setInterval(() => void reload(), 4000); return () => window.clearInterval(t); }, [live, relays.length, reload]);
   const save = (text: string, name: string) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
   const unixLike = typeof navigator !== "undefined" && !/Windows/i.test(navigator.userAgent) && /Mac|Linux/i.test(navigator.userAgent);
-  async function create(replaces?: string) {
-    if (busy) return; setBusy(true); setNote(null);
-    try { const j = await commCall<{ windows: string; unix: string }>({ action: "create-relay", name: "WA Relay", replaces }); setFiles(j); save(unixLike ? j.unix : j.windows, unixLike ? "setup-imds-wa-relay.sh" : "setup-imds-wa-relay.cmd"); setWatch(true); setNote({ k: "ok", t: "Installer downloaded. Double-click it on the PC that stays on." }); await reload(); }
-    catch (e) { setNote({ k: "err", t: (e as Error).message }); } finally { setBusy(false); }
-  }
-  async function remove(id: string) { if (!window.confirm("Remove this WhatsApp relay? It stops sending.")) return; try { await commCall({ action: "revoke-relay", id }); await reload(); } catch (e) { setNote({ k: "err", t: (e as Error).message }); } }
-  const old = live?.outdated ? live : null;
+  async function run(key: string, fn: () => Promise<string>) { if (busy) return; setBusy(key); setNote(null); try { setNote({ k: "ok", t: await fn() }); await reload(); } catch (e) { setNote({ k: "err", t: (e as Error).message }); } finally { setBusy(""); } }
+  const install = (replaces?: string) => run("install", async () => {
+    const j = await commCall<{ windows: string; unix: string }>({ action: "create-relay", name: "WA Relay", replaces }); setFiles(j);
+    save(unixLike ? j.unix : j.windows, unixLike ? "setup-imds-wa-relay.sh" : "setup-imds-wa-relay.cmd");
+    return replaces ? "Downloaded. Double-click it on the same PC: it stops the old bot, installs the new one and keeps the WhatsApp link. The old entry disappears once the new one reports in." : "Downloaded. Double-click it on the PC that stays on (Windows: More info → Run anyway).";
+  });
+  const relink = (id: string) => run("relink", async () => { if (!window.confirm("Log this WhatsApp out of the sender and show a new QR here? Use it to link another number or to fix a broken link.")) return "Nothing changed."; await commCall({ action: "relay-command", id, command: "relink" }); return "Sent to the PC. A new QR appears here within about 30 seconds."; });
+  const remove = (id: string) => run("remove", async () => { if (!window.confirm("Remove this WhatsApp sender? The bot on the PC stops.")) return "Nothing changed."; await commCall({ action: "revoke-relay", id }); return "Removed."; });
+
   if (data?.provider?.mode === "cloud") return <div className="ob-sender"><span className="status status-green">Official WhatsApp Cloud API</span><span className="ob-hint">Free-text blasts need the WA Relay; the Cloud API only sends provider-approved templates.</span></div>;
+  // The three checks a person can see: installer downloaded · bot running on a PC · WhatsApp linked.
+  const seen = cur?.lastSeen || null, running = fresh(seen, live ? 12 : 2), linked = Boolean(live);
+  const st = !cur ? "none" : linked && running ? "ok" : !seen ? "installer" : !running ? "offline" : qr ? "qr" : cur.state === "logged_out" ? "loggedout" : "connecting";
+  const head: Record<string, [string, string]> = {
+    none: ["status-amber", "Not set up yet"], installer: ["status-amber", "Waiting for the PC to run the installer"], offline: ["status-red", "The sender PC is offline"],
+    qr: ["status-amber", "Scan the QR with the WhatsApp phone"], loggedout: ["status-amber", "WhatsApp was logged out — a new QR is coming"], connecting: ["status-blue", "Bot running — connecting to WhatsApp…"],
+    ok: ["status-green", `Connected · ${live?.number || "your number"} · ${live?.sentToday ?? 0}/${live?.settings?.dailyCap || live?.dailyCap || "?"} today`],
+  };
   return <div className="ob-sender" aria-label="WhatsApp sender">
-    {old && admin && <div className="ob-update" role="alert"><b>Update the WhatsApp sender once (about 1 minute)</b><span>The bot on the PC is an older version: it only sends in its own office hours and cannot use the settings below. Download the update and double-click it on the same PC — WhatsApp stays linked (no new QR); after that it updates itself.</span>
-      <button type="button" className="ob-btn ob-btn-now" disabled={busy} onClick={() => void create(old.id)}>{busy ? "Preparing…" : "Download the update"}</button></div>}
-    {live ? <span className="status status-green">Connected · {live.number || "your number"} · {live.sentToday}/{live.settings?.dailyCap || live.dailyCap || "?"} today</span>
-      : <span className="status status-amber">{pending ? (qr ? "Scan the QR with the WhatsApp phone" : "Waiting for the PC…") : "Not set up yet"}</span>}
-    {!live && <ol className="ob-howto">
-      <li className={pending ? "done" : ""}><b>Download</b> the installer {admin ? <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={() => void create()}>{pending ? "Download again" : "Set up WhatsApp sender"}</button> : <i>(an admin does this)</i>}
-        {files && <> <button type="button" className="btn btn-sm" onClick={() => save(files.unix, "setup-imds-wa-relay.sh")}>macOS / Linux file</button></>}</li>
-      <li><b>Double-click</b> it on a PC that stays on (Windows: <i>More info → Run anyway</i>). It installs itself in about 2 minutes and starts with Windows.</li>
-      <li><b>Scan</b> with a <b>dedicated</b> WhatsApp number: WhatsApp → Linked devices → Link a device.
-        {qr && svg && <div className="ob-qr" role="img" aria-label="WhatsApp pairing QR code" dangerouslySetInnerHTML={{ __html: svg }}/>}</li></ol>}
-    {relays.length > 0 && <details><summary>{relays.length} relay{relays.length > 1 ? "s" : ""}</summary><ul className="ob-relays">{relays.map((r) => <li key={r.id}>
-      <span>{r.name} · {r.connected ? "connected " + r.number : r.lastSeen ? "not connected" : "waiting"}{r.lastSeen ? " · seen " + new Date(r.lastSeen).toLocaleTimeString("en-GB") : ""}</span>
-      {admin && <button type="button" className="btn btn-sm" onClick={() => void remove(r.id)}>Remove</button>}</li>)}</ul>
-      {admin && live && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void create()}>Set up another PC</button>}</details>}
+    {cur?.outdated && admin && <div className="ob-update" role="alert"><b>Update the WhatsApp sender (about 1 minute)</b><span>The bot on the PC is an older version. Download and double-click the update on the same PC — the WhatsApp link is kept; after that it updates and restarts by itself.</span>
+      <button type="button" className="ob-btn ob-btn-now" disabled={!!busy} onClick={() => void install(cur.id)}>{busy === "install" ? "Preparing…" : "Download the update"}</button></div>}
+    <span className={"status " + head[st][0]} role="status">{head[st][1]}</span>
+    {cur && <ul className="ob-checklist" aria-label="Sender checks">
+      <li className="ok">✓ Installer downloaded <small>{new Date(cur.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</small></li>
+      <li className={seen ? (running ? "ok" : "bad") : "wait"}>{seen ? (running ? "✓" : "✕") : "…"} Bot running on the PC {cur.host ? <small>{cur.host}{cur.platform ? " · " + cur.platform : ""}</small> : null}{cur.version ? <small>v{cur.version}</small> : null}{seen ? <small>last seen {new Date(seen).toLocaleTimeString("en-GB")}</small> : <small>not yet</small>}</li>
+      <li className={linked ? "ok" : "wait"}>{linked ? "✓" : "…"} WhatsApp linked {live?.number ? <small>{live.number}</small> : null}</li>
+    </ul>}
+    {st === "none" && <ol className="ob-howto">
+      <li><b>Download</b> the installer {admin ? <button type="button" className="btn btn-sm btn-primary" disabled={!!busy} onClick={() => void install()}>{busy === "install" ? "Preparing…" : "Set up WhatsApp sender"}</button> : <i>(an admin does this)</i>}</li>
+      <li><b>Double-click</b> it on a PC that stays on (Windows: <i>More info → Run anyway</i>). It installs itself in about 2 minutes, starts with Windows and restarts by itself after a problem.</li>
+      <li><b>Scan</b> the QR that appears here with a <b>dedicated</b> WhatsApp number: WhatsApp → Linked devices → Link a device.</li></ol>}
+    {st === "installer" && <p className="ob-hint">Run the downloaded <code>setup-imds-wa-relay.cmd</code> on the PC (double-click; Windows: <i>More info → Run anyway</i>). This page updates by itself when the bot starts.</p>}
+    {st === "offline" && <div className="ob-fix"><b>How to bring it back</b><ol className="ob-howto">
+      <li>Make sure the PC is on, awake and online.</li>
+      <li>Open the <b>IMDS WA Relay</b> window (it starts with Windows). If it is closed: press Win+R, type <code>%LOCALAPPDATA%\IMDS-WA-Relay\start-relay.cmd</code>, Enter.</li>
+      <li>Still nothing after a minute? {admin ? <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void install(cur!.id)}>Repair / reinstall on this PC</button> : "Ask an admin to repair it."} (keeps the WhatsApp link).</li></ol></div>}
+    {(st === "qr" || st === "loggedout" || st === "connecting") && <div className="ob-qr-box">
+      {qr && svg ? <div className="ob-qr" role="img" aria-label="WhatsApp pairing QR code" dangerouslySetInnerHTML={{ __html: svg }}/> : <div className="ob-qr ob-qr-wait" aria-hidden="true">QR…</div>}
+      <ol className="ob-howto"><li>On the WhatsApp phone (dedicated number): <b>Settings → Linked devices → Link a device</b>.</li><li>Scan this QR. It refreshes by itself every 20 seconds.</li><li>This box turns green when linked.</li></ol></div>}
+    {admin && cur && <div className="ob-row ob-sender-acts">
+      {cur.connected && <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void relink(cur.id)}>Link another number (new QR)</button>}
+      {!cur.connected && running && <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void relink(cur.id)}>Show a new QR</button>}
+      <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void install(cur.id)}>Repair / reinstall on this PC</button>
+      {files && <button type="button" className="btn btn-sm" onClick={() => save(files.unix, "setup-imds-wa-relay.sh")}>macOS / Linux file</button>}
+      <button type="button" className="btn btn-sm ob-danger" disabled={!!busy} onClick={() => void remove(cur.id)}>Remove</button>
+    </div>}
+    {relays.length > 1 && <details><summary>{relays.length} senders</summary><ul className="ob-relays">{relays.map((r) => <li key={r.id}>
+      <span>{r.name}{r.host ? " · " + r.host : ""} · {r.connected ? "connected " + r.number : r.lastSeen ? "last seen " + new Date(r.lastSeen).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" }) : "never started"}{r.version ? " · v" + r.version : ""}</span>
+      {admin && <button type="button" className="btn btn-sm ob-danger" onClick={() => void remove(r.id)}>Remove</button>}</li>)}</ul></details>}
     {live && <RelaySettingsBox relay={live} admin={admin} reload={reload}/>}
-    <span className="ob-hint">Unofficial client: WhatsApp may limit numbers that send automatically. Use a dedicated number; the relay follows the Sender settings below (daily limit, random pause, sending hours), and anyone who replies STOP is never messaged again.</span>
+    <span className="ob-hint">Unofficial client: WhatsApp may limit numbers that send automatically. Use a dedicated number; the sender follows the Sender settings (daily limit, random pause, sending hours), and anyone who replies STOP is never messaged again.</span>
     <NoteLine note={note}/>
   </div>;
 }

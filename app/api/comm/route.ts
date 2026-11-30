@@ -78,14 +78,16 @@ async function relayInfo(role: string | null) {
   if (!admin) return { mode: "off" as const, relay: null, relays: [] };
   const mode = await waModeFor(admin);
   const cols = "id,name,created_at,last_seen_at,connected,number_masked,sent_today,daily_cap,version,qr,qr_at";
-  const first = await admin.from("comm_relays").select(cols + ",settings").is("revoked_at", null).order("created_at", { ascending: false }).limit(10) as unknown as { data: Row[] | null; error: { message: string } | null };
+  let first = await admin.from("comm_relays").select(cols + ",settings,state,host,platform,command").is("revoked_at", null).order("created_at", { ascending: false }).limit(10) as unknown as { data: Row[] | null; error: { message: string } | null };
+  if (first.error) first = await admin.from("comm_relays").select(cols + ",settings").is("revoked_at", null).order("created_at", { ascending: false }).limit(10) as unknown as { data: Row[] | null; error: { message: string } | null };
   let data = first.data;
   if (first.error) ({ data } = await admin.from("comm_relays").select(cols).is("revoked_at", null).order("created_at", { ascending: false }).limit(10) as unknown as { data: Row[] | null });
   const now = Date.now();
   const relays = (data || []).map((r) => ({ id: String(r.id), name: String(r.name), createdAt: String(r.created_at), lastSeen: r.last_seen_at ? String(r.last_seen_at) : null, connected: Boolean(r.connected),
     number: r.number_masked ? String(r.number_masked) : "", sentToday: Number(r.sent_today) || 0, dailyCap: Number(r.daily_cap) || 0, version: r.version ? String(r.version) : "",
     qr: role === "admin" && r.qr && r.qr_at && now - Date.parse(String(r.qr_at)) < 60_000 ? String(r.qr) : null,
-    settings: sanitizeRelaySettings((r as { settings?: unknown }).settings), outdated: !String(r.version || "").startsWith("2.") }));
+    settings: sanitizeRelaySettings((r as { settings?: unknown }).settings), outdated: !/^2\.[1-9]/.test(String(r.version || "")) && Boolean(r.version),
+    state: (r as { state?: string }).state || (r.connected ? "connected" : r.last_seen_at ? "starting" : "not_installed"), host: (r as { host?: string }).host || "", platform: (r as { platform?: string }).platform || "", pending: (r as { command?: string }).command || null }));
   const live = relays.find((r) => r.connected) || relays[0];
   return { mode, relays, relay: live ? { at: live.lastSeen || live.createdAt, connected: live.connected, number: live.number, sentToday: live.sentToday, dailyCap: live.dailyCap } : null };
 }
@@ -241,6 +243,15 @@ export async function POST(request: NextRequest) {
         if (error) return bad(/settings/.test(error.message) ? "Run supabase/migrations/20261130020000_comm_relay_settings.sql first." : error.message);
         await audit(db, auth.userId, "RELAY_SETTINGS", String(b.id), settings as unknown as Row);
         return NextResponse.json({ settings });
+      }
+      case "relay-command": {
+        if (auth.role !== "admin") return bad("Only an admin can do this.", 403);
+        const admin = createAdminClient(); if (!admin) return bad("SUPABASE_SERVICE_ROLE_KEY is not set on the server.", 503);
+        if (b.command !== "relink") return bad("Unknown command.");
+        const { error } = await admin.from("comm_relays").update({ command: "relink", connected: false }).eq("id", String(b.id));
+        if (error) return bad(/command/.test(error.message) ? "Run supabase/migrations/20261130030000_comm_relay_state.sql first." : error.message);
+        await audit(db, auth.userId, "RELAY_RELINK", String(b.id), {});
+        return NextResponse.json({ ok: true });
       }
       case "audience-preview": {
         // The live list as the next run will see it (refreshed now).

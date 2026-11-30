@@ -298,7 +298,7 @@ Sidebar → **Follow-up & Campaigns** (`/follow-up`). Tracker (React maupun Trac
 6d. **Your automations** dibagi tiga: *Scheduled* (jadwal + run berikutnya, Edit/Pause/Resume/Stop), *Waiting to be sent* (alasan pesan belum terkirim, mis. bot di PC versi lama / PC mati / batas harian, plus **Cancel**), dan *History* (Copy, **Delete**, **Clear history**). Kiriman selesai yang lebih tua dari 30 hari dihapus otomatis; heartbeat relay tidak lagi ditulis ke audit log.
 6e. **Tracker ungu (`/imds-tracker`) → Follow-up** menampilkan komponen yang sama persis (Follow-up & Campaigns, scope Tracker) di dalam halaman Tracker; tombol "Remind" membuka Email · Manual untuk supplier itu.
 6c. **Sender settings (anti-ban, WhatsApp):** batas per hari, jeda acak antar pesan, jam kirim (atau any time) — diatur dari web, diterapkan bot dalam 5 menit. Bot relay v2 memperbarui dirinya sendiri; PC dengan bot versi lama menampilkan **Download the update** (sekali, WhatsApp tetap tertaut tanpa scan QR ulang).
-7. **Sekali saja di Supabase:** jalankan migration `20261129010000`, `20261129020000`, `20261129030000`, dan `20261130010000_comm_single_approver.sql` dan `20261130020000_comm_relay_settings.sql`.
+7. **Sekali saja di Supabase:** jalankan migration `20261129010000`, `20261129020000`, `20261129030000`, dan `20261130010000_comm_single_approver.sql` `20261130020000_comm_relay_settings.sql` dan `20261130030000_comm_relay_state.sql`.
 8. **Email otomatis** memakai flow Power Automate yang sama (`POWER_AUTOMATE_EMAIL_URL`, `POWER_AUTOMATE_SECRET`, payload v2, `source` = tracker / judgement / custom). "Sent" di aplikasi berarti diserahkan ke flow (HTTP 202), bukan bukti diterima.
 9. **Darurat:** Stop di *Your automations*, **Remove** sender WhatsApp, atau `COMM_EMERGENCY_STOP=1` di Vercel.
 
@@ -315,7 +315,10 @@ Bot kecil (`tools/wa-relay`) berjalan di PC kantor, login ke **nomor WhatsApp kh
 2. Klik dua kali file itu di PC yang selalu menyala (Windows: *More info → Run anyway*). Installer memasang Node.js portabel bila perlu, mengunduh bot, memasang library, membuat shortcut Startup, lalu menjalankan bot. ±2 menit.
 3. QR muncul di halaman itu. Di HP nomor khusus: WhatsApp → *Perangkat tertaut* → *Tautkan perangkat* → scan. Status menjadi **Connected**.
 
-- Pindah PC: **Set up another PC**, lalu **Remove** relay lama (bot lama langsung berhenti).
+- Status di web: ✓ Installer downloaded · ✓ Bot running on the PC (nama PC, versi, terakhir terlihat) · ✓ WhatsApp linked, plus langkah berikutnya bila ada yang belum (PC offline, scan QR, ter-logout).
+- **Ganti nomor / logout / QR baru:** tombol **Link another number (new QR)** atau **Show a new QR** — bot logout sendiri dan QR baru muncul di halaman. Kalau WhatsApp di HP mencabut tautannya, QR baru juga muncul otomatis.
+- **Repair / reinstall on this PC:** unduh installer baru, klik dua kali di PC yang sama; tautan WhatsApp tetap. Bot juga restart sendiri setelah error/crash/update (jendela "IMDS WA Relay" jangan ditutup; boleh di-minimise).
+- Pindah PC: **Repair / reinstall** di PC baru, lalu **Remove** relay lama bila masih ada.
 - Folder bot: `%LOCALAPPDATA%\IMDS-WA-Relay` (Windows) atau `~/.imds-wa-relay`; log di `relay.log`, pengaturan (batas harian 40, jam kerja 08–17, jeda 25–75 detik) di `.env`.
 - Uji tanpa kirim: di folder bot `npm run dry-run` (job yang diambil tercatat "sent", pakai pesan uji).
 - Cara lama tetap bisa: `RELAY_TOKEN` = `COMM_WA_RELAY_TOKEN` (env Vercel, ≥ 24 karakter) di `.env`, lalu `npm install && npm start`.

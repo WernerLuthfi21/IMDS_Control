@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-30 · WA Relay 2.1.0: clear status, faster pick-up
+
+- The bot checks for messages every 10 s (was 30–60 s) and says so ("Ready … keep this window open"); a status line every 5 minutes when idle; "Sending …" when it picks a message.
+- Harmless Baileys/libsignal "Bad MAC / failed to decrypt" notices (messages from the phone's own other devices) are hidden and counted instead of printed. Running bots update themselves.
+- Logged out on the phone: the bot forgets the old link by itself and a new QR appears in the web app (no more "delete the auth folder"). "Link another number (new QR)" / "Show a new QR" from the web app (`relay-command relink`).
+- Never stops by itself: the start window restarts the bot after a crash or update (installer and older installs upgraded automatically); the installer closes the old window before replacing files.
+- Sender status in the web app: installer downloaded → bot running on PC (name, version, last seen) → WhatsApp linked, with the next step for each state (offline PC, QR, logged out) and "Repair / reinstall on this PC" (keeps the link). Migration `20261130030000_comm_relay_state.sql`.
+
 ## 2026-11-30 · Follow-up: one component in both Trackers, clear automation list, cancel / delete / retention
 
 - Purple Tracker → Follow-up now shows the same Follow-up & Campaigns component (Tracker scope) in a same-origin frame (`/embed/tracker-followup`, X-Frame-Options SAMEORIGIN, CSP frame-ancestors 'self' only for /embed/*); "Remind" opens Email · Manual for that supplier. The old panels and the composer hand-off are retired.

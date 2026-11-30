@@ -180,3 +180,14 @@ describe("automation schedules, live lists, safety (SYNTHETIC)", () => {
     expect(riskOf(sanitizeRelaySettings({})).level).toBe("ok");
   });
 });
+
+describe("relay installers keep the bot running", () => {
+  it("Windows: restart loop, exit 3 stops, old window closed first; Unix: run.sh loop at boot", async () => {
+    const { windowsInstaller, unixInstaller } = await import("@/lib/comm/relay-installer");
+    const w = windowsInstaller("https://app.example.invalid", "t".repeat(40));
+    expect(w).toContain("':loop'"); expect(w).toContain("'if errorlevel 3 if not errorlevel 4 goto end'"); expect(w).toContain("MainWindowTitle -like 'IMDS WA Relay*'");
+    expect(w.indexOf("Stop-Relay\r\n$lnk")).toBeGreaterThan(w.indexOf("npm.cmd"));
+    const u = unixInstaller("https://app.example.invalid", "t".repeat(40));
+    expect(u).toContain("while true; do node index.mjs"); expect(u).toContain("@reboot $DIR/run.sh");
+  });
+});

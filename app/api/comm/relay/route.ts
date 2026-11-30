@@ -88,21 +88,29 @@ export async function POST(request: NextRequest) {
       case "qr": {
         if (!relay.id) return NextResponse.json({ ok: true });
         await db.from("comm_relays").update({ qr: String(b.qr || "").slice(0, 2000) || null, qr_at: new Date().toISOString(), connected: false, last_seen_at: new Date().toISOString() }).eq("id", relay.id);
+        await db.from("comm_relays").update({ state: "qr" }).eq("id", relay.id); // ignored before migration 20261130030000
         return NextResponse.json({ ok: true });
       }
       case "heartbeat": {
-        if (relay.id) await db.from("comm_relays").update({ last_seen_at: new Date().toISOString(), connected: Boolean(b.connected), qr: b.connected ? null : undefined,
-          number_masked: String(b.number || "").replace(/\d(?=\d{3})/g, "•") || null, sent_today: Number(b.sentToday) || 0, daily_cap: Number(b.dailyCap) || 0, version: String(b.version || "") }).eq("id", relay.id);
-        // No audit row per heartbeat (every 5 minutes): the relay row keeps the latest state.
-        let settings = RELAY_DEFAULTS;
+        const row: Record<string, unknown> = { last_seen_at: new Date().toISOString(), connected: Boolean(b.connected), number_masked: String(b.number || "").replace(/\d(?=\d{3})/g, "•") || null,
+          sent_today: Number(b.sentToday) || 0, daily_cap: Number(b.dailyCap) || 0, version: String(b.version || "") };
+        if (b.connected) row.qr = null;
         if (relay.id) {
+          const { error } = await db.from("comm_relays").update({ ...row, state: String(b.state || (b.connected ? "connected" : "starting")).slice(0, 20), host: String(b.host || "").slice(0, 60) || null, platform: String(b.platform || "").slice(0, 60) || null }).eq("id", relay.id);
+          if (error) await db.from("comm_relays").update(row).eq("id", relay.id); // before migration 20261130030000
+        }
+        // No audit row per heartbeat (every 5 minutes): the relay row keeps the latest state.
+        let settings = RELAY_DEFAULTS, command: string | null = null;
+        if (relay.id) {
+          const { data: cmd } = await db.from("comm_relays").select("command").eq("id", relay.id).maybeSingle();
+          if (cmd?.command) { command = String(cmd.command); await db.from("comm_relays").update({ command: null }).eq("id", relay.id); }
           const { data: row } = await db.from("comm_relays").select("settings,replaces").eq("id", relay.id).maybeSingle();
           settings = sanitizeRelaySettings(row?.settings);
           // An update installed: the relay it replaces is removed now that the new one reports in.
           if (row?.replaces && b.connected) { await db.from("comm_relays").update({ revoked_at: new Date().toISOString(), connected: false }).eq("id", row.replaces).is("revoked_at", null); await db.from("comm_relays").update({ replaces: null }).eq("id", relay.id); }
         }
         // The bot updates itself when the server has a newer index.mjs (same package.json = no reinstall needed).
-        return NextResponse.json({ ok: true, settings, latest: await botVersion() });
+        return NextResponse.json({ ok: true, settings, latest: await botVersion(), command });
       }
       default: return NextResponse.json({ error: "Unknown action." }, { status: 400 });
     }

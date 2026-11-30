@@ -2077,3 +2077,10 @@ html[data-theme="dark"] .ob-scope-custom,html[data-theme="dark"] .ob-scope-custo
 .embed-shell{min-height:0!important;background:transparent!important;color:var(--ink);font-family:var(--f-ui,var(--font));padding:2px}
 html:has(.embed-shell),html:has(.embed-shell) body{background:transparent!important}
 .ob-embed{padding:0 2px 8px}
+.ob-checklist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px;font-size:var(--text-md);color:var(--ink)}
+.ob-checklist li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.ob-checklist small{color:var(--muted);font-size:var(--text-xs)}
+.ob-checklist li.ok{color:var(--green)}.ob-checklist li.bad{color:var(--red)}.ob-checklist li.wait{color:var(--muted)}.ob-checklist li.ok small,.ob-checklist li.bad small{color:var(--muted)}
+.ob-qr-box{display:flex;flex-wrap:wrap;gap:16px;align-items:center;border:1px solid var(--line-strong);border-radius:var(--ob-r-sm);padding:12px;background:var(--surface-2)}
+.ob-qr-wait{display:grid;place-items:center;height:232px;color:#555;font-weight:700}
+.ob-fix{display:flex;flex-direction:column;gap:6px;border:1px solid var(--red);background:var(--red-bg);border-radius:var(--ob-r-sm);padding:10px 12px;color:var(--ink)}
+.ob-sender-acts{gap:6px}

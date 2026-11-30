@@ -10,7 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-const VERSION = "2.0.0";
+import os from "node:os";
+const VERSION = "2.1.0";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -31,7 +32,15 @@ const cfg = {
 };
 if (!cfg.token || cfg.token.length < 24) { console.error("Set RELAY_TOKEN in tools/wa-relay/.env (same as COMM_WA_RELAY_TOKEN in Vercel, at least 24 characters)."); process.exit(1); }
 
+// Baileys / libsignal print "Bad MAC" / "failed to decrypt" for messages from the phone's own other devices. They are
+// harmless (nothing is lost for sending) but look like failures, so they are counted instead of printed.
+let noise = 0;
+const NOISE = /^(Failed to decrypt message|Session error|Closing (open )?session|Closing stale|Decrypted message with closed session|Removing old closed session)/;
+for (const k of ["log", "error", "warn", "info"]) { const orig = console[k].bind(console); console[k] = (...a) => { if (typeof a[0] === "string" && NOISE.test(a[0])) { noise++; return; } orig(...a); }; }
 const log = (...a) => console.log(new Date().toLocaleString("en-GB", { timeZone: cfg.tz }), "·", ...a);
+// Never die silently: log it; a crash exits so the start window's loop restarts the bot after 10 s.
+process.on("unhandledRejection", (e) => log("unexpected:", e?.message || e));
+process.on("uncaughtException", (e) => { log("crashed:", e?.message || e, "— restarting"); process.exit(1); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const localHour = () => Number(new Intl.DateTimeFormat("en-GB", { timeZone: cfg.tz, hour: "2-digit", hourCycle: "h23" }).format(new Date()));
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: cfg.tz }).format(new Date());
@@ -56,27 +65,35 @@ async function api(action, body = {}) {
 }
 
 // ---- WhatsApp connection ----
-let sock = null, connected = false, myNumber = "";
+let sock = null, connected = false, myNumber = "", relayState = "starting";
+const authDir = path.join(dir, "auth");
+function resetAuth() { try { fs.rmSync(authDir, { recursive: true, force: true }); } catch (e) { log("could not clear the old WhatsApp link:", e.message); } }
 async function connect() {
-  if (DRY) { connected = true; myNumber = "62800000000"; sock = fakeSocket(); log("DRY RUN: nothing is sent to WhatsApp."); return; }
+  if (DRY) { connected = true; relayState = "connected"; myNumber = "62800000000"; sock = fakeSocket(); log("DRY RUN: nothing is sent to WhatsApp."); return; }
   const B = require("baileys"), makeWASocket = B.default || B.makeWASocket;
-  const { state: auth, saveCreds } = await B.useMultiFileAuthState(path.join(dir, "auth"));
+  const { state: auth, saveCreds } = await B.useMultiFileAuthState(authDir);
   const { version } = await B.fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
-  sock = makeWASocket({ auth, version, browser: B.Browsers.windows("IMDS Relay"), printQRInTerminal: false, markOnlineOnConnect: false, syncFullHistory: false, logger: require("pino")({ level: "warn" }) });
+  sock = makeWASocket({ auth, version, browser: B.Browsers.windows("IMDS Relay"), printQRInTerminal: false, markOnlineOnConnect: false, syncFullHistory: false, logger: require("pino")({ level: "fatal" }) });
   sock.ev.on("creds.update", saveCreds);
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
     if (qr) {
-      log("Scan the QR on Follow-up & Campaigns (or this one) in WhatsApp → Linked devices → Link a device:");
+      relayState = "qr";
+      log("Scan the QR shown in the web app (Follow-up & Campaigns → WhatsApp → Automate) or this one: WhatsApp → Linked devices → Link a device.");
       require("qrcode-terminal").generate(qr, { small: true });
       api("qr", { qr }).catch((e) => log("qr:", e.message));
     }
-    if (connection === "open") { connected = true; myNumber = (sock.user?.id || "").split(":")[0].split("@")[0]; log("Connected as " + mask(myNumber)); void beat(); }
+    if (connection === "open") { relayState = "connected"; connected = true; myNumber = (sock.user?.id || "").split(":")[0].split("@")[0]; log("Connected as " + mask(myNumber) + ". Ready: checking for messages every 10 s. Keep this window open (you can minimise it)."); void beat(); }
     if (connection === "close") {
       connected = false;
       if (updating) return; // the updated bot takes over this WhatsApp session
       const code = lastDisconnect?.error?.output?.statusCode;
-      if (code === B.DisconnectReason.loggedOut) { log("Logged out from the phone. Delete the auth folder and start again to scan a new QR."); void beat(); process.exit(2); }
-      log("Connection closed (" + (code || "unknown") + "), reconnecting in 10 s…"); setTimeout(() => void connect(), 10_000);
+      // Logged out on the phone (or a broken link): forget the old link and show a new QR in the web app. No manual steps.
+      if (code === B.DisconnectReason.loggedOut || code === 401) {
+        relayState = "logged_out"; myNumber = ""; log("WhatsApp is not linked any more. A new QR appears in the web app in a few seconds."); resetAuth(); void beat(); setTimeout(() => void connect(), 3_000); return;
+      }
+      relayState = "reconnecting";
+      const wait = code === B.DisconnectReason.restartRequired ? 1_000 : 10_000;
+      log(code === B.DisconnectReason.restartRequired ? "Linked. Finishing the connection…" : "Connection closed (" + (code || "unknown") + "), reconnecting in 10 s…"); setTimeout(() => void connect(), wait);
     }
   });
   // Delivery / read receipts for messages this relay sent.
@@ -113,7 +130,9 @@ const sha = (f) => { try { return createHash("sha256").update(fs.readFileSync(pa
 let updating = false;
 async function beat() {
   try {
-    const j = await api("heartbeat", { connected, number: myNumber, sentToday: state.sent, dailyCap: cfg.dailyCap, version: VERSION + (DRY ? "-dry" : "") });
+    const j = await api("heartbeat", { connected, number: myNumber, sentToday: state.sent, dailyCap: cfg.dailyCap, version: VERSION + (DRY ? "-dry" : ""), state: relayState, host: os.hostname().slice(0, 60), platform: process.platform + " · node " + process.versions.node });
+    // "Link another number / new QR" pressed in the web app: log this device out and start a fresh link.
+    if (j.command === "relink" && !DRY) { log("New link requested from the web app: logging out this WhatsApp and showing a new QR."); relayState = "logged_out"; connected = false; try { await sock?.logout?.(); } catch { /* already out */ } try { sock?.end?.(undefined); } catch { /* closed */ } resetAuth(); setTimeout(() => void connect(), 2_000); }
     const s = j.settings;
     if (s && typeof s === "object") {
       const next = { dailyCap: Number(s.dailyCap) || cfg.dailyCap, minDelay: Number(s.minGapSec) || cfg.minDelay, maxDelay: Number(s.maxGapSec) || cfg.maxDelay };
@@ -136,12 +155,23 @@ async function selfUpdate(latest) {
     fs.writeFileSync(path.join(dir, "index.mjs.new"), code); fs.renameSync(path.join(dir, "index.mjs.new"), path.join(dir, "index.mjs"));
     log("Updated the relay bot. Restarting…");
     try { sock?.end?.(undefined); } catch { /* closing */ }
+    if (hasLoop()) process.exit(10); // the start window's loop starts the new version at once
     const child = spawn(process.execPath, [path.join(dir, "index.mjs"), ...process.argv.slice(2)], { cwd: dir, stdio: "inherit", env: process.env });
     child.on("exit", (c) => process.exit(c ?? 0));
     stopLoop = true;
   } catch (e) { updating = false; log("update:", e.message); }
 }
 let stopLoop = false;
+const startCmd = path.join(dir, "start-relay.cmd");
+const hasLoop = () => { try { return fs.readFileSync(startCmd, "utf8").includes(":loop"); } catch { return false; } };
+/** Older installs started the bot once ("node index.mjs" + "pause"): give them the restart loop. */
+function upgradeStartScript() {
+  if (process.platform !== "win32" || !fs.existsSync(startCmd) || hasLoop()) return;
+  const old = fs.readFileSync(startCmd, "utf8").split(/\r?\n/), pathLine = old.find((l) => /^set PATH=/i.test(l)) || "";
+  const lines = ["@echo off", `cd /d "${dir}"`, pathLine, "title IMDS WA Relay - keep this window open", ":loop", "node index.mjs", "if errorlevel 3 if not errorlevel 4 goto end", "if errorlevel 10 if not errorlevel 11 goto loop",
+    "echo The relay stopped. Restarting in 10 seconds (close this window to stop it)...", "timeout /t 10 /nobreak >nul", "goto loop", ":end", "echo This relay was removed in the web app. Set it up again from Follow-up and Campaigns.", "pause"].filter(Boolean);
+  try { fs.writeFileSync(startCmd, lines.join("\r\n") + "\r\n"); log("Start script upgraded: the relay now restarts by itself after a problem."); } catch (e) { log("start script:", e.message); }
+}
 
 // ---- one message ----
 async function sendOne(item) {
@@ -167,26 +197,31 @@ async function sendOne(item) {
 }
 
 // ---- main loop ----
+let lastIdle = 0;
 async function loop() {
   let lastBeat = 0;
   for (;;) {
     if (stopLoop) return;
-    if (Date.now() - lastBeat > 5 * 60_000) { lastBeat = Date.now(); void beat(); }
+    if (Date.now() - lastBeat > (connected ? 5 * 60_000 : 20_000)) { lastBeat = Date.now(); void beat(); }
     if (state.day !== today()) state = { day: today(), sent: 0 };
     let worked = false;
     if (connected) {
       try {
         // Over the daily limit only tests may go; outside the sending hours the server hands over only urgent messages.
-        const { items = [], stopped } = await api("claim", { limit: 1, capReached: state.sent >= cfg.dailyCap });
+        const { items = [], stopped, urgentOnly } = await api("claim", { limit: 1, capReached: state.sent >= cfg.dailyCap });
         if (stopped) log("Emergency stop is on in the web app.");
+        if (items.length) log(`Sending ${items.length} message(s)…`);
+        else if (Date.now() - lastIdle > 5 * 60_000) { lastIdle = Date.now(); log(`Waiting for messages · nothing queued${urgentOnly ? " (outside the sending hours: only “right away” sends and tests go now)" : ""} · sent today ${state.sent}/${cfg.dailyCap}${noise ? ` · ${noise} harmless decrypt notice(s) hidden` : ""}`); }
         for (const it of items) { await sendOne(it); worked = true; await sleep(DRY ? 50 : (cfg.minDelay + Math.random() * (cfg.maxDelay - cfg.minDelay)) * 1000); }
       } catch (e) { log("claim:", e.message); }
     }
     if (ONCE && !worked) process.exit(0);
-    if (!worked) await sleep(Math.min(cfg.poll, 30) * 1000);
+    if (!worked) await sleep((connected ? 10 : 3) * 1000);
   }
 }
 
 log(`IMDS WA Relay ${VERSION} → ${cfg.url} · sending rules come from the web app (fallback ${cfg.dailyCap}/day)`);
+upgradeStartScript();
+void beat();
 await connect();
 await loop();
