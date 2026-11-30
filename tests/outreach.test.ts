@@ -274,3 +274,16 @@ describe("fill in the fields, template hints, no STOP line", async () => {
   });
   it("relay messages carry no STOP line", () => { expect(relayText("Halo", undefined, false)).toBe("Halo"); });
 });
+
+describe("test send with a Custom {message}", async () => {
+  const { precheck } = await import("@/lib/outreach/precheck");
+  it("blocks until {message} is typed, even with no recipients (test only)", () => {
+    const r = precheck({ scope: "custom", channel: "whatsapp", subject: "", body: "Selamat siang {name},\n\n{message}", recipients: [] });
+    expect(r.blocking).toBe(true); expect(r.issues.find((i) => i.code === "NO_VALUE")?.text).toContain("{message}");
+    expect(precheck({ scope: "custom", channel: "whatsapp", subject: "", body: "Selamat siang {name},\n\nHalo", recipients: [] }).blocking).toBe(false);
+  });
+  it("a test never skips for a missing field: it is left blank", () => {
+    const q = buildQuick({ scope: "tracker", channel: "whatsapp", mode: "test", name: "T", body: "Parts {partlist}", recipients: [], testTo: "081234567890" } as never, "u1", new Date("2026-12-01T03:00:00Z"));
+    expect((q.revision as TemplateRevision).variables.every((v) => !v.required)).toBe(true);
+  });
+});

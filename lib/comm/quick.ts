@@ -76,8 +76,10 @@ export function buildQuick(i: QuickInput, me: string, now: Date) {
   const contacts: (Contact & { source: string })[] = people.map((p) => ({ id: i.mode === "test" ? contactId("custom", i.channel, "test-" + p.address) : contactId(i.scope, i.channel, p.address), name: String(p.name || p.address).slice(0, 120),
     email: i.channel === "email" ? p.address : undefined, phone: i.channel === "whatsapp" ? p.address : undefined, attributes: Object.fromEntries(Object.entries(p.values || {}).map(([k, v]) => [k, String(v)])), source: "outreach-" + i.scope }));
   const built = contentOf(i.channel, i.subject || "", i.body), content = built.content;
-  const variables = i.blankMissing ? built.variables.map((v) => ({ ...v, required: false })) : built.variables;
-  const blanks: Record<string, string> = i.blankMissing ? Object.fromEntries(built.variables.map((v) => [v.key, ""])) : {};
+  // A test is a preview to yourself: a field nobody has is left blank instead of skipping the test.
+  const blank = i.blankMissing || i.mode === "test";
+  const variables = blank ? built.variables.map((v) => ({ ...v, required: false })) : built.variables;
+  const blanks: Record<string, string> = blank ? Object.fromEntries(built.variables.map((v) => [v.key, ""])) : {};
   const purpose = purposeOf(i.scope, i.channel), at = now.toISOString();
   const schedule: Schedule = i.mode === "schedule" ? (i.schedule || (() => { throw new Error("Pick when to send."); })()) : { kind: "once", at };
   if (schedule.kind === "once" && i.mode === "schedule" && !(Date.parse(schedule.at) > now.getTime() - 60_000)) throw new Error("The scheduled time is in the past.");

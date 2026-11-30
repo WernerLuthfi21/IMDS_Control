@@ -310,3 +310,16 @@ test("Follow-up inside the Tracker follows the Tracker's light / dark switch, no
   await expect(page.locator("#fu-test")).toHaveCSS("color-scheme", "dark");
 });
 
+
+test("Send test to me with the Custom template: asks for {message} first, then sends the test", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.goto("/follow-up#custom/whatsapp/auto");
+  await page.getByLabel("Your WhatsApp number (for the test)").fill("08152024992");
+  await expect(page.getByRole("group", { name: "Check before sending" })).toContainText("Type the text for {message}");
+  await expect(page.getByRole("button", { name: "Send test to me" })).toBeDisabled();
+  await page.getByLabel("Text for {message}").fill("Tes kirim malam ini.");
+  await page.getByRole("button", { name: "Send test to me" }).click();
+  await expect(page.getByText(/^Test: 1 queued/)).toBeVisible();
+  const t = be.st.posts.find((p) => p.action === "quick-send")!;
+  expect(t).toMatchObject({ mode: "test", testTo: "08152024992" }); expect(String(t.body)).toContain("Tes kirim malam ini.");
+});

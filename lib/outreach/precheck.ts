@@ -55,10 +55,13 @@ export function precheck(i: { scope: Scope; channel: Channel; subject: string; b
   const fields = used.filter((k) => known.includes(k) || own.includes(k));
   // Values a recipient does not have (those recipients are skipped unless "send with the field blank" is chosen).
   const missing = fields.filter((k) => !BUILT_IN.includes(k)).map((key) => ({ key, names: i.recipients.filter((r) => !String(r.values?.[key] ?? "").trim()).map((r) => r.name) })).filter((x) => x.names.length);
+  // Fields only the person can fill (their own, or Custom's {message}/{event}…): needed even for a test with no recipients.
+  const mustType = (k: string) => own.includes(k) || (i.scope === "custom" && k !== "supplier");
+  if (!i.recipients.length) for (const k of fields) if (!BUILT_IN.includes(k) && mustType(k)) issues.push({ level: "error", code: "NO_VALUE", text: `Type the text for {${k}} in “Fill in the fields” below the message.` });
   for (const m of missing) {
     const all = i.recipients.length > 0 && m.names.length === i.recipients.length;
     // Own fields, and Custom fields the database never fills ({message}, {event}…), need text before sending.
-    if ((own.includes(m.key) || (i.scope === "custom" && m.key !== "supplier")) && (all || !i.recipients.length)) issues.push({ level: "error", code: "NO_VALUE", text: `{${m.key}} is your own field: type its text in “Fill in the fields”.` });
+    if (mustType(m.key) && all) issues.push({ level: "error", code: "NO_VALUE", text: `Type the text for {${m.key}} in “Fill in the fields” below the message.` });
     else issues.push({ level: "warn", code: "MISSING_VALUE", text: `${m.names.length} recipient(s) have no {${m.key}}: ${m.names.slice(0, 4).join(", ")}${m.names.length > 4 ? "…" : ""}.` });
   }
   if (i.badLines?.length) issues.push({ level: "warn", code: "BAD_ADDRESS", text: `Not understood, will not be sent: ${i.badLines.slice(0, 4).join(", ")}${i.badLines.length > 4 ? "…" : ""}.` });
