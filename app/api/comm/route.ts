@@ -244,6 +244,20 @@ export async function POST(request: NextRequest) {
         await audit(db, auth.userId, "RELAY_SETTINGS", String(b.id), settings as unknown as Row);
         return NextResponse.json({ settings });
       }
+      case "send-status": {
+        // Per recipient: name, address (masked), status and its plain reason — for "Sent ✓ / Delivered ✓✓ / Not on WhatsApp".
+        if (!can(auth.role, "read")) return bad("Internal workspace access required.", 403);
+        const ids = (Array.isArray(b.ids) ? b.ids : [b.id]).map(String).filter(Boolean).slice(0, 20);
+        if (!ids.length) return bad("Which send?");
+        const { data: jobs, error } = await db.from("comm_jobs").select("id,campaign_id,contact_id,status,reason,updated_at,attempts").in("campaign_id", ids).order("updated_at", { ascending: false }).limit(1000);
+        if (error) return bad(error.message);
+        const cids = [...new Set((jobs || []).map((j) => String(j.contact_id)))];
+        const { data: people } = cids.length ? await db.from("comm_contacts").select("id,name,email,phone").in("id", cids) : { data: [] as Row[] };
+        const who = new Map((people || []).map((p) => [String(p.id), p]));
+        const mask = (v: unknown) => { const t = String(v || ""); return t.includes("@") ? t : t ? "+" + t.slice(0, 5) + "•••" + t.slice(-3) : ""; };
+        const { data: runs } = await db.from("comm_runs").select("campaign_id,outcome,slot").in("campaign_id", ids).order("slot", { ascending: false }).limit(50);
+        return NextResponse.json({ jobs: (jobs || []).map((j) => { const p = who.get(String(j.contact_id)); return { id: j.id, campaignId: j.campaign_id, contactId: j.contact_id, name: p?.name || String(j.contact_id), address: mask(p?.phone || p?.email), status: j.status, reason: j.reason, at: j.updated_at, attempts: j.attempts }; }), runs: runs || [] }, { headers: { "Cache-Control": "no-store" } });
+      }
       case "relay-command": {
         if (auth.role !== "admin") return bad("Only an admin can do this.", 403);
         const admin = createAdminClient(); if (!admin) return bad("SUPABASE_SERVICE_ROLE_KEY is not set on the server.", 503);
@@ -365,7 +379,7 @@ async function quickSend(b: Body, db: Db, userId: string, role: string | null, e
   const senders = parseSenders(process.env.FOLLOWUP_SENDERS), sender = channel === "email" && b.sender ? senders.find((x) => x.email === String(b.sender))?.email : undefined;
   if (channel === "email" && b.sender && !sender) return bad("That sender mailbox is not on the allowed list (FOLLOWUP_SENDERS). Nothing was sent.", 422);
   try { q = buildQuick({ scope, channel, mode, name: String(b.name || ""), subject: String(b.subject || ""), body: String(b.body || ""), recipients, files: (b.files as FileRef[]) || [], testTo: String(b.testTo || (channel === "email" ? email || "" : "")), schedule: b.schedule as QuickInput["schedule"],
-    source: source && b.live !== false ? source : undefined, urgent: Boolean(b.urgent), safety: (b.safety as QuickInput["safety"]) || undefined, sender }, userId, new Date()); }
+    source: source && b.live !== false ? source : undefined, urgent: Boolean(b.urgent), safety: (b.safety as QuickInput["safety"]) || undefined, sender, blankMissing: Boolean(b.blankMissing) }, userId, new Date()); }
   catch (e) { return bad(e instanceof Error ? e.message : String(e), 422); }
   // IMDS suppliers keep their stable ids so a recurring run refreshes their parts; other contacts are upserted.
   const imdsIds = new Map(recipients.filter((r) => (r as { id?: string }).id).map((r) => [normalizeAddress(channel, r.address), String((r as { id?: string }).id)]));

@@ -9,7 +9,7 @@ export async function proxy(request: NextRequest) {
   const isApi = pathname.startsWith("/api/");
   const isSetupPage = pathname === "/setup-required";
   // Pages a signed-out person must reach: sign-in, forgot password, the e-mailed link landing, and the public access API.
-  const isPublic = ["/login", "/forgot-password", "/auth/confirm", "/reset-password"].includes(pathname);
+  const isPublic = ["/login", "/forgot-password", "/auth/confirm", "/reset-password", "/manifest.webmanifest"].includes(pathname);
 
   const forwardedHeaders = new Headers(request.headers);
   forwardedHeaders.set("x-pathname", pathname);

@@ -15,6 +15,8 @@ export type QuickInput = {
   /** Safety: max per day for this send, skip anyone messaged in the last N days, sending hours (null = any time). */
   safety?: { dailyCap?: number; cooldownDays?: number; hours?: { from: string; to: string } | null };
   /** E-mail: the allow-listed mailbox that sends (FOLLOWUP_SENDERS); empty = the flow's own account. */ sender?: string;
+  /** A recipient without a value for a {field}: false (default) = skip that recipient; true = send with the field blank. */
+  blankMissing?: boolean;
 };
 
 const EMAIL = /^[^\s@;,<>]+@[^\s@;,<>]+\.[^\s@;,<>]+$/;
@@ -71,7 +73,9 @@ export function buildQuick(i: QuickInput, me: string, now: Date) {
   if (people.length > 500) throw new Error("At most 500 recipients per send.");
   const contacts: (Contact & { source: string })[] = people.map((p) => ({ id: i.mode === "test" ? contactId("custom", i.channel, "test-" + p.address) : contactId(i.scope, i.channel, p.address), name: String(p.name || p.address).slice(0, 120),
     email: i.channel === "email" ? p.address : undefined, phone: i.channel === "whatsapp" ? p.address : undefined, attributes: Object.fromEntries(Object.entries(p.values || {}).map(([k, v]) => [k, String(v)])), source: "outreach-" + i.scope }));
-  const { content, variables } = contentOf(i.channel, i.subject || "", i.body);
+  const built = contentOf(i.channel, i.subject || "", i.body), content = built.content;
+  const variables = i.blankMissing ? built.variables.map((v) => ({ ...v, required: false })) : built.variables;
+  const blanks: Record<string, string> = i.blankMissing ? Object.fromEntries(built.variables.map((v) => [v.key, ""])) : {};
   const purpose = purposeOf(i.scope, i.channel), at = now.toISOString();
   const schedule: Schedule = i.mode === "schedule" ? (i.schedule || (() => { throw new Error("Pick when to send."); })()) : { kind: "once", at };
   if (schedule.kind === "once" && i.mode === "schedule" && !(Date.parse(schedule.at) > now.getTime() - 60_000)) throw new Error("The scheduled time is in the past.");
@@ -91,6 +95,6 @@ export function buildQuick(i: QuickInput, me: string, now: Date) {
   const urgent = i.mode === "test" || (i.mode === "now" && i.urgent);
   const campaign: Omit<Campaign, "id" | "templateId" | "revisionId"> = { name: label.slice(0, 120), purpose, channel: i.channel, language: "en", sender: String(i.sender || "").slice(0, 120),
     audience: live ? { contactIds: [], source: i.source } : { contactIds: contacts.map((c) => c.id) },
-    sharedFiles: i.files || [], personalFiles: {}, schedule, limits: i.mode === "test" ? { ...limits, quiet: null, cooldownHours: 0 } : urgent ? { ...limits, quiet: null } : limits, values: urgent ? { __urgent: "1" } : {}, status: "active", createdBy: me };
+    sharedFiles: i.files || [], personalFiles: {}, schedule, limits: i.mode === "test" ? { ...limits, quiet: null, cooldownHours: 0 } : urgent ? { ...limits, quiet: null } : limits, values: { ...blanks, ...(urgent ? { __urgent: "1" } : {}) }, status: "active", createdBy: me };
   return { contacts, purpose, templateName: label.slice(0, 120), revision, campaign };
 }

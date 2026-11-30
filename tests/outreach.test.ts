@@ -191,3 +191,56 @@ describe("relay installers keep the bot running", () => {
     expect(u).toContain("while true; do node index.mjs"); expect(u).toContain("@reboot $DIR/run.sh");
   });
 });
+
+describe("check before sending (precheck)", async () => {
+  const { precheck, applyFix, suggest, distance } = await import("@/lib/outreach/precheck");
+  const base = { scope: "custom" as const, channel: "whatsapp" as const, subject: "", recipients: [{ name: "Rina", address: "6281234567890" }] };
+  it("passes a clean message", () => {
+    const r = precheck({ ...base, body: "Hello {name}, thanks." });
+    expect(r.blocking).toBe(false); expect(r.issues[0].code).toBe("OK");
+  });
+  it("suggests the right field for a typo and the fix applies", () => {
+    expect(distance("nmae", "name")).toBe(1); expect(suggest("partno", ["partNo", "name"])).toBe("partNo"); expect(suggest("Name", ["name"])).toBe("name");
+    const r = precheck({ ...base, body: "Hello {nmae}" });
+    const x = r.issues.find((i) => i.code === "UNKNOWN_FIELD")!;
+    expect(r.blocking).toBe(true); expect(x.text).toContain("Did you mean {name}?");
+    expect(applyFix("Hello {nmae}", x.fix!)).toBe("Hello {name}");
+  });
+  it("names the fields when no suggestion is close", () => {
+    const x = precheck({ ...base, body: "Hi {zzzzzzzz}" }).issues.find((i) => i.code === "UNKNOWN_FIELD")!;
+    expect(x.fix).toBeUndefined(); expect(x.text).toContain("{name}");
+  });
+  it("fixes double braces, spaces and an unclosed brace without touching a correct one", () => {
+    const body = "Hi {{name}}, { name } and {name\nok {name}";
+    const r = precheck({ ...base, body });
+    const codes = r.issues.map((i) => i.code);
+    expect(codes).toEqual(expect.arrayContaining(["DOUBLE_BRACES", "SPACES", "UNCLOSED"]));
+    let t = body; for (const i of r.issues) if (i.fix) t = applyFix(t, i.fix);
+    expect(t).toBe("Hi {name}, {name} and {name}\nok {name}");
+    expect(precheck({ ...base, body: t }).blocking).toBe(false);
+  });
+  it("warns (not blocks) for recipients without a value, and lists them", () => {
+    const r = precheck({ ...base, scope: "tracker", body: "Parts: {partNo}", recipients: [{ name: "A", address: "6281111111111", values: { partNo: "X1" } }, { name: "B", address: "6282222222222" }] });
+    expect(r.blocking).toBe(false); expect(r.missing).toEqual([{ key: "partNo", names: ["B"] }]);
+  });
+  it("flags landlines, unreadable lines, empty text, missing subject and over-long WhatsApp", () => {
+    const r = precheck({ ...base, body: "", recipients: [{ name: "Office", address: "62215550123" }], badLines: ["abc"] });
+    expect(r.issues.map((i) => i.code)).toEqual(expect.arrayContaining(["EMPTY", "LANDLINE", "BAD_ADDRESS"]));
+    expect(precheck({ ...base, channel: "email", body: "x", recipients: [] }).issues.map((i) => i.code)).toEqual(expect.arrayContaining(["NO_SUBJECT", "NO_RECIPIENTS"]));
+    expect(precheck({ ...base, body: "x".repeat(4001) }).issues.some((i) => i.code === "TOO_LONG")).toBe(true);
+  });
+});
+
+describe("quick send: send with the field left blank", () => {
+  const now = new Date("2026-12-01T03:00:00Z");
+  it("marks the variables optional and defaults them to empty", () => {
+    const q = buildQuick({ scope: "custom", channel: "whatsapp", mode: "now", name: "B", body: "Hi {name} {partNo}", recipients: [{ name: "Rina", address: "081234567890" }], blankMissing: true }, "u1", now);
+    const rev = q.revision as TemplateRevision;
+    expect(rev.variables.every((v) => !v.required)).toBe(true);
+    expect(q.campaign.values).toMatchObject({ partNo: "" });
+  });
+  it("keeps them required by default", () => {
+    const q = buildQuick({ scope: "custom", channel: "whatsapp", mode: "now", name: "B", body: "Hi {partNo}", recipients: [{ name: "Rina", address: "081234567890" }] }, "u1", now);
+    expect((q.revision as TemplateRevision).variables.some((v) => v.required)).toBe(true);
+  });
+});
