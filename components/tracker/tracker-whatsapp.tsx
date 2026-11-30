@@ -1,5 +1,6 @@
 "use client";
 
+import { Delivery } from "@/components/outreach/delivery";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findEntry, type Directory } from "@/lib/followup/directory";
 import { TEAM } from "@/lib/followup/render";
@@ -139,6 +140,9 @@ export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady =
 
   const step = run?.q[run.i];
   const done = run ? run.q.filter((s) => s.state === "sent").length : 0, skipped = run ? run.q.filter((s) => s.state === "skipped").length : 0;
+  // A {field} still in a rendered message = the template names a field this supplier has no value for (or a typo).
+  const leftover = [...new Set(picked.flatMap((g) => g.to.flatMap((r) => msg(g, r).match(/\{[^{}\s]{1,40}\}/g) || [])))];
+  const [sentIds, setSentIds] = useState<string[]>([]);
   async function blast(mode: "test" | "now" | "schedule", when?: When) {
     const recipients = picked.flatMap((g) => g.to.map((r) => ({ name: r.name || g.name, address: r.phone, values: { msg: msg(g, r), supplier: g.name } })));
     if (!recipients.length || busy) return;
@@ -146,7 +150,8 @@ export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady =
     setBusy(mode); setAutoNote(null);
     try {
       const up = files.length ? await uploadFiles(files) : [];
-      const j = await commCall<{ queued?: number; note?: string; skipped?: { name: string; reason: string }[]; recipients?: number }>({ action: "quick-send", scope: "tracker", channel: "whatsapp", mode, name: "Tracker WhatsApp blast", body: "{msg}", recipients, files: up, testTo: myWa, schedule: when, urgent: mode === "now" });
+      const j = await commCall<{ campaignId?: string; queued?: number; note?: string; skipped?: { name: string; reason: string }[]; recipients?: number }>({ action: "quick-send", scope: "tracker", channel: "whatsapp", mode, name: "Tracker WhatsApp blast", body: "{msg}", recipients, files: up, testTo: myWa, schedule: when, urgent: mode === "now" });
+      if (mode !== "schedule" && j.campaignId) setSentIds((l) => [...l, j.campaignId!].slice(-5));
       setAutoNote({ k: "ok", t: mode === "schedule" ? `Scheduled for ${j.recipients} recipient(s).` : (mode === "test" ? "Test: " : "") + (j.note || `${j.queued} queued.`) + (j.skipped?.length ? ` Skipped ${j.skipped.length}: ${j.skipped.slice(0, 3).map((x) => x.name + " (" + x.reason + ")").join("; ")}` : "") });
       if (mode !== "test") { setSel((s) => ({ ...s, ...Object.fromEntries(picked.map((g) => [g.name, false])) })); setFiles([]); onSent?.(); }
     } catch (e) { setAutoNote({ k: "err", t: (e as Error).message }); } finally { setBusy(""); }
@@ -212,12 +217,15 @@ export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady =
       </div>
       {auto ? <div className="trk-wa-dock ob-dock">
         <span><b>{count ? `${count} WhatsApp message${count === 1 ? "" : "s"} to ${picked.length} supplier${picked.length === 1 ? "" : "s"}` : "Select suppliers"}</b><small className="trk-muted">{relayReady ? " Sent by the WA Relay right away, one by one with a random pause." : " Connect the WhatsApp sender above first."}</small></span>
-        <SendBar busy={busy} disabled={!relayReady || !count} count={count} onTest={() => void blast("test")} onNow={() => void blast("now")} onSchedule={(w) => void blast("schedule", w)} allowRecurring={false}/>
+        {leftover.length > 0 && <p className="ob-note ob-note-err" role="alert">Still in the message: {leftover.slice(0, 4).join(", ")} — this field has no value or is misspelled. Fix the text before sending.</p>}
+        <SendBar busy={busy} disabled={!relayReady || !count || leftover.length > 0} count={count} onTest={() => void blast("test")} onNow={() => void blast("now")} onSchedule={(w) => void blast("schedule", w)} allowRecurring={false}/>
         <NoteLine note={autoNote}/>
+        {sentIds.length > 0 && <Delivery key={sentIds.join()} ids={sentIds} channel="whatsapp" title="Delivery of this blast"/>}
       </div> : <div className="trk-wa-dock">
         <label className="trk-check"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> These are work contacts who expect IMDS messages, and the text holds nothing confidential.</label>
         <span><b>{count ? `${count} WhatsApp message${count === 1 ? "" : "s"} to ${picked.length} supplier${picked.length === 1 ? "" : "s"}` : "Select suppliers"}</b></span>
-        <button type="button" className="btn btn-primary" disabled={!count || !ok || !!run} onClick={() => setRun({ i: 0, q: picked.flatMap((g) => g.to.map((r) => ({ g, r, msg: msg(g, r), state: "todo" as const }))) })}>{count ? "Start · " + count : "Start"}</button>
+        {leftover.length > 0 && <p className="ob-note ob-note-err" role="alert">Still in the message: {leftover.slice(0, 4).join(", ")} — this field has no value or is misspelled.</p>}
+        <button type="button" className="btn btn-primary" disabled={!count || !ok || !!run || leftover.length > 0} onClick={() => setRun({ i: 0, q: picked.flatMap((g) => g.to.map((r) => ({ g, r, msg: msg(g, r), state: "todo" as const }))) })}>{count ? "Start · " + count : "Start"}</button>
       </div>}
       {run && <div ref={runBox} className="trk-wa-run" role="region" aria-label="WhatsApp blast in progress" onKeyDown={(e) => {
         if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === "TEXTAREA") return;

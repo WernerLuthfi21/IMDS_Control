@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { JetBrains_Mono, Questrial } from "next/font/google";
@@ -17,8 +17,14 @@ const mono = JetBrains_Mono({ weight: ["400", "500", "600"], subsets: ["latin"],
 
 export const metadata: Metadata = {
   title: "IMDS Intelligence Control Center",
-  description: "Toyota IMDS / G-CATS case management and evidence-linked judgement workspace."
+  description: "Toyota IMDS / G-CATS case management and evidence-linked judgement workspace.",
+  applicationName: "IMDS Control",
+  // iPhone: "Add to Home Screen" opens it full-screen with its own icon (app/apple-icon.png).
+  appleWebApp: { capable: true, title: "IMDS Control", statusBarStyle: "default" },
+  formatDetection: { telephone: false }
 };
+
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: [{ media: "(prefers-color-scheme: light)", color: "#ffffff" }, { media: "(prefers-color-scheme: dark)", color: "#0f1512" }] };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const auth = await getAuthContext();

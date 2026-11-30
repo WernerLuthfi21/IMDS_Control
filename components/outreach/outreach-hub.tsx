@@ -4,6 +4,7 @@
 //   Section:  Who needs follow-up · Email · WhatsApp · Templates (Custom has no "who")
 //   Mode:     Manual (blue, you press Send) · Automate (green, the app sends: test → blast → schedule)
 // Same layout everywhere; only the defaults (templates, recipients, attachments) change per scope.
+import { InstallHint } from "./install-hint";
 import { useEffect, useState, type ReactNode } from "react";
 import { Bot, ClipboardList, FileText, Hand, Mail, MessageCircle, Sparkles, Users } from "lucide-react";
 import type { Scope } from "@/lib/outreach/templates";
@@ -45,6 +46,7 @@ export function OutreachHub({ scopes, render, initial, syncHash = true }: { scop
   useEffect(() => { if (syncHash && hashRead) window.history.replaceState(null, "", window.location.pathname + window.location.search + `#${scope}/${sec}${sec === "email" || sec === "whatsapp" ? "/" + mode : ""}`); }, [scope, sec, mode, syncHash, hashRead]);
   const channel = sec === "email" || sec === "whatsapp";
   return <div className={"ob ob-in-" + scope}>
+    <InstallHint/>
     <div className="ob-bar">
       {scopes.length > 1 && <div className="ob-scopes" role="radiogroup" aria-label="Follow-up for">
         {SCOPES.filter((s) => scopes.includes(s.id)).map((s) => <button key={s.id} type="button" role="radio" aria-checked={scope === s.id} className={"ob-scope" + (s.id === "custom" ? " ob-scope-custom" : "") + (scope === s.id ? " on" : "")} onClick={() => setScope(s.id)}>

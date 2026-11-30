@@ -11,6 +11,8 @@ import type { Limits, Schedule } from "@/lib/comm/types";
 import { fill, type Channel, type OutreachTemplate, type Scope } from "@/lib/outreach/templates";
 import { commCall, DropZone, firstTemplate, MessageEditor, NoteLine, Step, Steps, uploadFiles, type Msg, type Note } from "./kit";
 import { RecipientPicker } from "./recipient-picker";
+import { Delivery, PrecheckBox } from "./delivery";
+import { applyFix, precheck } from "@/lib/outreach/precheck";
 import { EmailSender, useComm, useEmailFlow, WaSender, type CommCampaign, type CommData } from "./senders";
 
 export type Audience =
@@ -64,6 +66,7 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
   const [myWa, setMyWa] = useState(() => { try { return localStorage.getItem(MY_WA) || ""; } catch { return ""; } });
   useEffect(() => { try { localStorage.setItem(MY_WA, myWa); } catch { /* private mode */ } }, [myWa]);
   const parsed = useMemo(() => parseRecipients(channel, typed), [channel, typed]);
+  const [blankMissing, setBlankMissing] = useState(false), [lastSend, setLastSend] = useState<{ ids: string[]; skipped: { name: string; reason: string }[] } | null>(null);
 
   const source = audience.kind === "live" ? audience.source : null;
   const loadLive = useCallback(async () => {
@@ -84,6 +87,7 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
   const schedule = scheduleOf(when), runs = nextRuns(schedule);
   const relayHours = comm.data?.provider?.relays?.find((r) => r.connected)?.settings?.hours;
   const kept = editing?.sharedFiles || [];
+  const check = precheck({ scope, channel, subject: msg.subject, body: msg.body, recipients: list, badLines: parsed.bad });
 
   async function send(mode: "test" | "now" | "schedule") {
     if (busy) return;
@@ -92,7 +96,7 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
     setBusy(mode); setNote(null);
     try {
       const up = files.length ? await uploadFiles(files) : [];
-      const j = await commCall<{ queued?: number; skipped?: { name: string; reason: string }[]; note?: string; scheduled?: boolean; recipients?: number; live?: boolean }>({ action: "quick-send", scope, channel, mode,
+      const j = await commCall<{ campaignId?: string; queued?: number; skipped?: { name: string; reason: string }[]; note?: string; scheduled?: boolean; recipients?: number; live?: boolean }>({ action: "quick-send", scope, channel, mode, blankMissing,
         name: name || undefined, subject: msg.subject, body: msg.body, files: [...kept, ...up], sender: sender || undefined,
         ...(audience.kind === "live" ? { source: audience.source, live: useLive, recipients: useLive ? undefined : list } : { recipients: list }),
         testTo: channel === "whatsapp" ? myWa : undefined, schedule: mode === "schedule" ? schedule : undefined, urgent: mode === "now" ? safety.urgent : false,
@@ -100,8 +104,20 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
       const skipped = j.skipped?.length ? ` Skipped ${j.skipped.length}: ${j.skipped.slice(0, 3).map((s) => s.name + " (" + s.reason + ")").join("; ")}${j.skipped.length > 3 ? "…" : ""}` : "";
       setNote({ k: "ok", t: mode === "schedule" ? `Automation saved${editing ? " (replaces the old one)" : ""}: ${schedule ? describeSchedule(schedule) : ""} · ${j.live ? "live list from the database" : j.recipients + " recipient(s)"}. Next: ${runs[0] ? wib(runs[0]) : "—"}.` : (mode === "test" ? "Test: " : "") + (j.note || `${j.queued} queued.`) + skipped });
       if (mode !== "test") { setFiles([]); setEditing(null); }
+      if (mode !== "schedule" && j.campaignId) setLastSend({ ids: [j.campaignId], skipped: j.skipped || [] });
       await comm.load();
     } catch (e) { setNote({ k: "err", t: (e as Error).message }); } finally { setBusy(""); }
+  }
+
+  /** "Not on WhatsApp" / wrong address → correct it in the delivery list and resend just that one, right away. */
+  async function resend(rName: string, address: string) {
+    const orig = list.find((r) => r.name === rName);
+    try {
+      const j = await commCall<{ campaignId?: string; skipped?: { name: string; reason: string }[] }>({ action: "quick-send", scope, channel, mode: "now", urgent: true, blankMissing, name: (name || "Resend") + " · " + rName, subject: msg.subject, body: msg.body, files: kept,
+        recipients: [{ name: rName, address, values: orig?.values || {} }], safety: { dailyCap: safety.dailyCap, cooldownDays: 0, hours: null } });
+      if (j.campaignId) setLastSend((l) => ({ ids: [...(l?.ids || []), j.campaignId!], skipped: [...(l?.skipped || []), ...(j.skipped || [])] }));
+      setNote({ k: "ok", t: `Resent to ${rName} (${address}).` });
+    } catch (e) { setNote({ k: "err", t: (e as Error).message }); }
   }
 
   function edit(c: CommCampaign, copy = false) {
@@ -171,14 +187,17 @@ export function AutoSend({ scope, channel, templates, audience, fixture = false 
           {channel === "whatsapp" ? <label className="ob-field">Your WhatsApp number (for the test)<input className="field" inputMode="tel" value={myWa} onChange={(e) => setMyWa(e.target.value)} placeholder="0812…"/></label>
             : <span className="ob-hint ob-grow">The test goes to your own account e-mail, with the first recipient’s values.</span>}
         </div>
-        <div className="ob-sendbar-row">
-          <button type="button" className="ob-btn ob-btn-test" disabled={!!busy || !ready || !msg.body.trim()} onClick={() => void send("test")}>{busy === "test" ? "Sending test…" : "Send test to me"}</button>
-          {when.mode === "now" ? <button type="button" className="ob-btn ob-btn-now" disabled={!!busy || !ready || !count || !msg.body.trim()} onClick={() => void send("now")}>{busy === "now" ? "Sending…" : `Blast now · ${count}`}</button>
-            : <button type="button" className="ob-btn ob-btn-sched" disabled={!!busy || !ready || !msg.body.trim() || !schedule || daysMissing} onClick={() => void send("schedule")}>{busy === "schedule" ? "Saving…" : editing ? "Save changes" : "Save automation"}</button>}
+        <PrecheckBox result={check} onFix={(f) => setMsg({ ...msg, subject: applyFix(msg.subject, f), body: applyFix(msg.body, f) })} blankMissing={blankMissing} setBlankMissing={setBlankMissing}/>
+        <div className="ob-sendbar-row ob-sendbar-sticky">
+          <button type="button" className="ob-btn ob-btn-test" disabled={!!busy || !ready || check.blocking} onClick={() => void send("test")}>{busy === "test" ? "Sending test…" : "Send test to me"}</button>
+          {when.mode === "now" ? <button type="button" className="ob-btn ob-btn-now" disabled={!!busy || !ready || !count || check.blocking} onClick={() => void send("now")}>{busy === "now" ? "Sending…" : `Blast now · ${count}`}</button>
+            : <button type="button" className="ob-btn ob-btn-sched" disabled={!!busy || !ready || check.blocking || !schedule || daysMissing} onClick={() => void send("schedule")}>{busy === "schedule" ? "Saving…" : editing ? "Save changes" : "Save automation"}</button>}
         </div>
         {!ready && <p className="ob-hint">Connect the sender in step 1 first.</p>}
+        {check.blocking && ready && <p className="ob-hint ob-warn">Fix the items marked ✕ above first.</p>}
         <p className="ob-hint">A test saves nothing. {when.mode === "now" ? "Blast now sends once." : "Save automation keeps it running on its schedule until you pause or stop it."}</p>
         <NoteLine note={note}/>
+        {lastSend && <Delivery key={lastSend.ids.join()} ids={lastSend.ids} channel={channel} skipped={lastSend.skipped} onResend={resend} title="Delivery of this send"/>}
       </Step>
     </Steps>
     <Automations data={comm.data} reload={comm.load} scope={scope} channel={channel} onEdit={edit}/>
@@ -256,7 +275,9 @@ function whyWaiting(c: CommCampaign, jobs: JobRow[], data: CommData | null): { t
 
 /** Your automations: Scheduled (with next run) · Waiting to be sent (with why) · History (delete / clear). */
 export function Automations({ data, reload, scope, channel, onEdit }: { data: CommData | null; reload: () => Promise<void>; scope: Scope; channel: Channel; onEdit?: (c: CommCampaign, copy?: boolean) => void }) {
-  const [note, setNote] = useState<Note>(null), [busy, setBusy] = useState("");
+  const [note, setNote] = useState<Note>(null), [busy, setBusy] = useState(""), [open, setOpen] = useState("");
+  const details = (c: CommCampaign) => <><button type="button" className="btn btn-sm" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? "" : c.id)}>{open === c.id ? "Hide" : "Details"}</button>
+    {open === c.id && <div className="ob-full"><Delivery ids={[c.id]} channel={c.channel} title={"Delivery of " + c.name}/></div>}</>;
   const purpose = purposeOf(scope, channel);
   const mine = (data?.campaigns || []).filter((c) => c.channel === channel && (c.purpose === purpose || (scope === "tracker" && c.purpose === "imds-followup")));
   const jobsOf = (id: string) => ((data?.jobs || []) as JobRow[]).filter((j) => (j.campaign_id || j.campaignId) === id);
@@ -286,12 +307,13 @@ export function Automations({ data, reload, scope, channel, onEdit }: { data: Co
     <h4>Waiting to be sent <span className="ob-count">{waiting.length}</span></h4>
     {!waiting.length ? <p className="ob-hint">Nothing waiting.</p> : <ul>{waiting.map((c) => { const w = whyWaiting(c, jobsOf(c.id).filter((j) => WAIT.includes(j.status)), data); return <li key={c.id}>
       <div><b>{c.name}</b><span className="ob-hint">{describeWhen(c)} · {who(c)}</span><span className={"ob-why ob-why-" + w.tone}>{w.text}</span></div>{tally(c)}
-      <button type="button" className="btn btn-sm ob-danger" disabled={busy === "c" + c.id} onClick={() => void act({ action: "cancel-send", id: c.id }, (j) => `Cancelled ${j.cancelled} waiting message(s).`, "c" + c.id)}>Cancel</button></li>; })}</ul>}
+      <button type="button" className="btn btn-sm ob-danger" disabled={busy === "c" + c.id} onClick={() => void act({ action: "cancel-send", id: c.id }, (j) => `Cancelled ${j.cancelled} waiting message(s).`, "c" + c.id)}>Cancel</button>{details(c)}</li>; })}</ul>}
     <div className="ob-row ob-hist-h"><h4>History <span className="ob-count">{history.length}</span></h4>
       {history.length > 0 && <button type="button" className="btn btn-sm ob-danger ob-push" disabled={!!busy} onClick={() => { if (window.confirm(`Delete all ${history.length} finished or stopped sends and their log? This cannot be undone.`)) void act({ action: "clear-finished", purpose }, (j) => `Deleted ${j.deleted}${j.kept ? `; ${j.kept} kept because messages are still waiting` : ""}.`, "clear"); }}>Clear history</button>}</div>
     {!history.length ? <p className="ob-hint">No finished sends. Finished sends older than 30 days are removed automatically.</p> : <ul>{history.slice(0, 50).map((c) => <li key={c.id}>
       <div><b>{c.name}</b><span className="ob-hint">{describeWhen(c)} · {who(c)}</span></div>{tally(c)}
       <span className="status status-gray">{c.status === "completed" ? "done" : c.status}</span>
+      {details(c)}
       {onEdit && <button type="button" className="btn btn-sm" onClick={() => onEdit(c, true)}>Copy</button>}
       <button type="button" className="btn btn-sm ob-danger" disabled={busy === "d" + c.id} onClick={() => void act({ action: "delete-sends", ids: [c.id] }, (j) => (j.deleted ? "Deleted with its log." : "Kept: messages are still waiting (cancel them first)."), "d" + c.id)}>Delete</button></li>)}</ul>}
     <NoteLine note={note}/>

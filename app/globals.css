@@ -2084,3 +2084,47 @@ html:has(.embed-shell),html:has(.embed-shell) body{background:transparent!import
 .ob-qr-wait{display:grid;place-items:center;height:232px;color:#555;font-weight:700}
 .ob-fix{display:flex;flex-direction:column;gap:6px;border:1px solid var(--red);background:var(--red-bg);border-radius:var(--ob-r-sm);padding:10px 12px;color:var(--ink)}
 .ob-sender-acts{gap:6px}
+/* Outreach: check before sending, delivery status, manual "did you press Send?", phone layout */
+.ob-queue li small.ob-warn,.ob-hint.ob-warn{color:var(--red)}
+.ob-queue li.not{border-color:var(--amber)}
+.ob-queue-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ob-confirm{display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex-basis:100%;padding:6px 8px;border-radius:8px;background:var(--blue-bg)}
+.ob-confirm small{color:var(--ink)!important;font-weight:600;margin-right:4px}
+a[aria-disabled=true]{opacity:.45;pointer-events:none}
+.ob-phone-only{display:none}
+@media(hover:none) and (pointer:coarse){.ob-phone-only{display:inline-flex}}
+.ob-check{border:1px solid var(--line-strong);border-left-width:4px;border-radius:10px;padding:10px 12px;margin:0 0 10px;background:var(--surface)}
+.ob-check.ok{border-left-color:var(--green)}.ob-check.warn{border-left-color:var(--amber)}.ob-check.bad{border-left-color:var(--red)}
+.ob-check>b{font-size:var(--text-sm);color:var(--ink)}
+.ob-check ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}
+.ob-check li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:var(--text-sm);color:var(--ink)}
+.ob-check li>span:first-child{width:18px;height:18px;border-radius:50%;display:inline-grid;place-items:center;font-weight:700;font-size:11px;flex:none}
+.ob-check-error>span:first-child{background:var(--red-bg);color:var(--red)}
+.ob-check-warn>span:first-child{background:var(--amber-bg);color:var(--amber)}
+.ob-check-ok>span:first-child{background:var(--green-bg);color:var(--green)}
+.ob-check li>span:nth-child(2){flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.ob-check .ob-seg{margin-top:8px}
+.ob-delivery{border:1px solid var(--line-strong);border-radius:10px;margin-top:12px;background:var(--surface);overflow:hidden}
+.ob-delivery header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line)}
+.ob-del-sum{font-size:var(--text-md)}.ob-del-sum.ok{color:var(--green)}.ob-del-sum.warn{color:var(--amber)}.ob-del-sum.wait{color:var(--blue)}
+.ob-delivery ul{list-style:none;margin:0;padding:0;max-height:340px;overflow:auto}
+.ob-delivery li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:flex-start;padding:8px 12px;border-bottom:1px solid var(--line)}
+.ob-delivery li:last-child{border-bottom:0}
+.ob-delivery li>svg{margin-top:2px;flex:none}
+.ob-del-ok>svg{color:var(--green)}.ob-del-bad>svg{color:var(--red)}.ob-del-warn>svg{color:var(--amber)}.ob-del-wait>svg{color:var(--blue)}.ob-del-muted>svg{color:var(--muted)}
+.ob-del-who,.ob-del-st{display:flex;flex-direction:column;min-width:0}
+.ob-del-who{flex:1 1 150px}.ob-del-st{flex:1 1 180px}
+.ob-delivery li b{font-size:var(--text-sm);color:var(--ink)}
+.ob-delivery li small{font-size:var(--text-xs);color:var(--muted);overflow-wrap:anywhere}
+.ob-del-fix{display:flex;gap:6px;flex-basis:100%}.ob-del-fix .field{flex:1;min-width:0}
+.ob-spin{animation:ob-spin 1s linear infinite}@keyframes ob-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ob-spin{animation:none}}
+.ob-full{flex-basis:100%;width:100%}
+.ob-install{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line-strong);border-radius:10px;padding:10px 12px;margin:0 0 10px;background:var(--blue-bg);color:var(--ink);font-size:var(--text-sm)}
+.ob-install p{margin:0;flex:1}.ob-install button{flex:none}
+@media(max-width:560px){
+  .ob-sendbar-sticky{position:sticky;bottom:0;z-index:5;background:var(--surface);padding:8px 0 calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+  .ob-sendbar-sticky .ob-btn,.ob-queue-acts>*,.ob-confirm button{flex:1 1 auto;min-height:44px}
+  .ob-queue{max-height:none}
+  .field,.textarea-field,select{font-size:16px}
+}

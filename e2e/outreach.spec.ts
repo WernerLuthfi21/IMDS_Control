@@ -16,8 +16,11 @@ function stub() {
       if (b.action === "quick-send") {
         if (b.mode === "schedule") { st.campaigns.push({ id: "c" + st.campaigns.length, name: b.name || "Scheduled", purpose: `outreach-${b.scope}-${b.channel}`, channel: b.channel, status: "active", schedule: b.schedule, limits: { dailyCap: b.safety.dailyCap, cooldownHours: 72, quiet: null }, audience: b.live ? { contactIds: [], source: b.source } : { contactIds: (b.recipients || []).map((_: unknown, i: number) => "p" + i) } }); return route.fulfill({ json: { scheduled: true, recipients: (b.recipients || []).length, live: !!b.live } }); }
         const n = b.mode === "test" || b.live ? 1 : (b.recipients || []).length;
-        return route.fulfill({ json: { queued: n, skipped: [], note: `${n} queued for the WhatsApp relay.` } });
+        return route.fulfill({ json: { campaignId: "q" + st.posts.length, queued: n, skipped: [], note: `${n} queued for the WhatsApp relay.` } });
       }
+      if (b.action === "send-status") return route.fulfill({ json: { jobs: (b.ids as string[]).flatMap((id, k) => k > 0 ? [{ id: "j" + id, campaignId: id, name: "Rina", address: "+62813•••999", status: "sent", reason: null, at: "2026-11-30T12:00:00Z", attempts: 1 }] : [
+        { id: "j1", campaignId: id, name: "Rina", address: "+62812•••890", status: "delivered", reason: null, at: "2026-11-30T12:00:00Z", attempts: 1 },
+        { id: "j2", campaignId: id, name: "Budi", address: "+62813•••222", status: "failed", reason: "NOT_ON_WHATSAPP: this number has no WhatsApp", at: "2026-11-30T12:00:00Z", attempts: 1 }]), runs: [] } });
       return route.fulfill({ status: 400, json: { error: "unknown" } });
     });
     await page.route("**/api/automation/status", (r) => r.fulfill({ json: { configured: { excel: false, email: true, secret: true }, counts: {}, lastError: null } }));
@@ -149,4 +152,68 @@ test("Custom: pick recipients from the database (Directory, Judgement PICs, sent
   await box.getByRole("button", { name: /Add 1 recipient/ }).click();
   await expect(page.getByRole("list", { name: "Picked recipients" })).toContainText("Rina");
   await expect(page.getByText("draft-Rina.eml").or(page.getByRole("button", { name: "Outlook draft" }))).toBeVisible();
+});
+
+test("Check before sending: a misspelt {field} blocks, one tap fixes it; delivery shows Sent ✓ and fixes a wrong number", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  page.on("dialog", (d) => void d.accept());
+  await page.goto("/follow-up#custom/whatsapp/auto");
+  await page.getByLabel(/WhatsApp numbers · one per line/).fill("Rina, 0812 3456 7890\nBudi, 0813 1111 2222");
+  const text = page.getByLabel("Message", { exact: true });
+  await text.fill("Hello {nmae}, please check.");
+  const box = page.getByRole("group", { name: "Check before sending" });
+  await expect(box).toContainText("Did you mean {name}?");
+  await expect(page.getByRole("button", { name: /Blast now/ })).toBeDisabled();
+  await box.getByRole("button", { name: "Fix: use {name}" }).click();
+  await expect(text).toHaveValue("Hello {name}, please check.");
+  await expect(box).toContainText("Looks good");
+  await page.getByRole("button", { name: /Blast now · 2/ }).click();
+  const del = page.getByRole("region", { name: "Delivery of this send" });
+  await expect(del).toContainText("1 sent · 1 not sent");
+  await expect(del).toContainText("Delivered ✓✓");
+  await expect(del).toContainText("Not on WhatsApp");
+  await del.getByLabel("Correct number for Budi").fill("0813 9999 9999");
+  await del.getByRole("button", { name: "Resend" }).click();
+  await expect(page.getByText("Resent to Budi (0813 9999 9999).")).toBeVisible();
+  const resend = be.st.posts.filter((p) => p.action === "quick-send").at(-1)!;
+  expect(resend).toMatchObject({ mode: "now", urgent: true, recipients: [{ name: "Budi", address: "0813 9999 9999" }] });
+});
+
+test("Manual WhatsApp: copy, open the chat, then confirm it was sent", async ({ page, context }) => {
+  const be = stub(); await be.handle(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/follow-up#custom/whatsapp/manual");
+  await page.getByLabel(/WhatsApp numbers · one per line/).fill("Rina, 0812 3456 7890\nBudi, 0813 1111 2222");
+  await page.getByLabel("Message", { exact: true }).fill("Hello {name}");
+  await page.getByRole("button", { name: "Copy message for Rina" }).click();
+  await expect(page.getByText("Message for Rina copied.")).toBeVisible();
+  const link = page.getByRole("link", { name: "Open WhatsApp" }).first();
+  await expect(link).toHaveAttribute("href", "https://wa.me/6281234567890?text=Hello%20Rina");
+  await link.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault()));
+  await link.click();
+  await page.getByRole("group", { name: "Did you press Send for Rina?" }).getByRole("button", { name: "Yes, sent" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "1 of 2 sent" })).toBeVisible();
+  expect(be.st.posts).toEqual([]);
+});
+
+for (const theme of ["light", "dark"] as const) test(`Check, delivery and "did you press Send?" pass the contrast audit in ${theme}`, async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  page.on("dialog", (d) => void d.accept());
+  await page.addInitScript((t) => { try { localStorage.setItem("imds-theme", t); } catch { /* blocked */ } }, theme);
+  await page.goto("/follow-up#custom/whatsapp/auto");
+  await page.getByLabel(/WhatsApp numbers · one per line/).fill("Rina, 0812 3456 7890\nBudi, 0813 1111 2222\nOffice, 021 555 0123\nnot a number");
+  await page.getByLabel("Message", { exact: true }).fill("Hello {nmae}");
+  await expect(page.getByRole("group", { name: "Check before sending" })).toContainText("Did you mean");
+  expect(await auditContrast(page), "check").toEqual([]);
+  await page.getByLabel("Message", { exact: true }).fill("Hello {name}");
+  await page.getByRole("button", { name: /Blast now · 3/ }).click();
+  await expect(page.getByRole("region", { name: "Delivery of this send" })).toContainText("Not on WhatsApp");
+  expect(await auditContrast(page), "delivery").toEqual([]);
+  await page.goto("/follow-up#custom/whatsapp/manual");
+  await page.getByLabel(/WhatsApp numbers · one per line/).fill("Rina, 0812 3456 7890");
+  const link = page.getByRole("link", { name: "Open WhatsApp" });
+  await link.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault()));
+  await link.click();
+  await expect(page.getByRole("group", { name: "Did you press Send for Rina?" })).toBeVisible();
+  expect(await auditContrast(page), "confirm").toEqual([]);
 });

@@ -154,6 +154,7 @@ Open findings (owner decision, Tracker is approved UI):
   - `COMM_WA_GRAPH_VERSION`, `COMM_EMERGENCY_STOP`.
 - Statuses are kept distinct and never claim more than the provider proves: draft opened / copied (manual WhatsApp in the Tracker), handed to provider, provider accepted, sent / delivered / read (signed webhook only), failed, skipped, UNKNOWN (needs an operator).
 
+- `/api/comm` `send-status` (delivery list) needs internal read access, goes through RLS, and returns WhatsApp numbers masked (`+62812•••890`). `/manifest.webmanifest` and the app icons are public (no data); the phone app is the same signed-in web app.
 - `/embed/*` pages (Follow-up inside the Tracker page) may be framed by the same origin only (X-Frame-Options SAMEORIGIN, CSP `frame-ancestors 'self'`); every other page keeps DENY / 'none'.
 - WhatsApp relay (free path):
   - `COMM_WA_RELAY_TOKEN` (≥ 24 characters, server-only, compared in constant time) authorises the bot on the owner's PC; it can only claim jobs that already passed approval and the pre-dispatch checks, and report outcomes.

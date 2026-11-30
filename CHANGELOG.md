@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 · Follow-up: check before sending, live "Sent ✓" status, manual confirmation, phone app
+
+- Check before sending (`lib/outreach/precheck.ts`, Manual and Automate): misspelt `{field}` with "Did you mean …?" and a one-tap Fix, double / unclosed / spaced braces, unknown fields, empty text or subject, WhatsApp over 4,000 characters, unreadable lines, landline numbers. Errors lock the send buttons. Recipients without a value: skip them (default) or send with the field blank (`quick-send` `blankMissing`). The Tracker WhatsApp blast refuses messages that still contain `{…}`.
+- Delivery panel after a test or blast and "Details" in Your automations (`/api/comm` action `send-status`, masked numbers): Waiting → Sending… → Sent ✓ → Delivered ✓✓ → Read, or Not on WhatsApp / Not sent / Failed with the reason; correct the number and Resend in place; "✓ All N sent" summary.
+- Manual: "Did you press Send?" (Yes, sent / Not sent) with an x/y sent count, Copy message, Mail app link on phones.
+- Installable on iPhone and Android (`app/manifest.ts`, Apple web-app metadata, icons), Add-to-Home-Screen tip on phones, sticky send bar and 44 px touch targets on small screens.
+
 ## 2026-11-30 · WA Relay 2.1.0: clear status, faster pick-up
 
 - The bot checks for messages every 10 s (was 30–60 s) and says so ("Ready … keep this window open"); a status line every 5 minutes when idle; "Sending …" when it picks a message.
