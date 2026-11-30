@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-11-30 · Fix: "Send test to me" skipped with reason "message"
+
+- The Custom template's {message} was left empty and the test was skipped. "Check before sending" now asks for {message} (and other fields only you can fill) even when there are no recipients yet, and locks the buttons until it is typed.
+- A test never skips for a missing field: it is sent with that field blank. Skip reasons now read "No value for {field} — type it in Fill in the fields …".
+
 ## 2026-11-30 · Follow-up: phone layout, Tracker light / dark, no STOP line, confirm before sending, fill-in fields, better recipient picker
 
 - WhatsApp messages no longer end with "Balas STOP …" (owner decision 2026-11-30); a STOP reply is still honoured.

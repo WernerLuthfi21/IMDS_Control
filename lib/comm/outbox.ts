@@ -42,7 +42,7 @@ export async function planRun(store: Store, campaignId: string, slot: string, no
   let campaignToday = await store.campaignCountSince(c.id, dayAgo);
   for (const p of people) {
     const vals = valuesFor(p, campaignValues), miss = missingVariables(rev.variables, vals, p.id);
-    if (miss.length) { problems.push(...miss); skipped.push({ contactId: p.id, code: "MISSING_VARIABLE", reason: miss.map((m) => m.field).join(", ") }); continue; }
+    if (miss.length) { problems.push(...miss); skipped.push({ contactId: p.id, code: "MISSING_VARIABLE", reason: "No value for " + miss.map((m) => "{" + m.field + "}").join(", ") + " — type it in “Fill in the fields” or choose “Send with the field left blank”." }); continue; }
     const f = filesFor(c, p.id);
     if (f.error) { skipped.push({ contactId: p.id, code: "FILE_OWNER", reason: f.error }); continue; }
     const check = eligible({ contact: p, channel: c.channel, purpose: c.purpose, consents, suppressions: sups, limits: c.limits, usage: { contactSentAt: await store.sentAt(p.id, new Date(now.getTime() - Math.max(c.limits.cooldownHours, 24) * 3600_000).toISOString()), campaignToday, spentUsd: campaignToday * c.limits.unitCostUsd }, at: now });
