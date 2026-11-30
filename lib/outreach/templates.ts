@@ -19,7 +19,9 @@ export const PLACEHOLDERS: Record<Scope, { key: string; label: string; sample: s
     { key: "errorType", label: "Error type", sample: "Mass tolerance range" }, { key: "count", label: "Open records", sample: "3" },
     { key: "partlist", label: "Record list", sample: "1. 90910-AB123 — Mass tolerance range" },
   ],
-  custom: [{ key: "name", label: "Recipient name", sample: "Ibu Rina" }, { key: "supplier", label: "Company", sample: "PT Contoh Komponen" }],
+  custom: [{ key: "name", label: "Recipient name", sample: "Ibu Rina" }, { key: "supplier", label: "Company", sample: "PT Contoh Komponen" },
+    { key: "message", label: "Your message", sample: "Mohon update data IMDS minggu ini." }, { key: "event", label: "Event", sample: "IMDS training" },
+    { key: "date", label: "Date", sample: "Kamis, 10 Desember 2026" }, { key: "place", label: "Place", sample: "TMMIN Sunter 2, R. Meeting 3" }],
 };
 
 const T = (scope: Scope, channel: Channel, id: string, name: string, subject: string, body: string): OutreachTemplate => ({ id: `${scope}-${channel}-${id}`, scope, channel, name, subject, body, builtIn: true });
@@ -33,10 +35,10 @@ export const DEFAULT_TEMPLATES: OutreachTemplate[] = [
   T("judgement", "whatsapp", "clarify", "IMDS clarification", "",
     "Dear {supplier}, please check our e-mail about the IMDS clarification for part {partNo} ({errorType}). Kindly reply with your confirmation. Thank you."),
   T("custom", "email", "general", "General message", "Information from TMMIN Material Engineering",
-    "Dear {name},\n\n[Write your message here]\n\nBest regards,\nTMMIN - Material Engineering"),
-  T("custom", "email", "invite", "Invitation", "Invitation: [event name]",
-    "Dear {name},\n\nWe would like to invite you to [event] on [date] at [place].\nPlease confirm your attendance by replying to this e-mail.\n\nBest regards,\nTMMIN - Material Engineering"),
-  T("custom", "whatsapp", "general", "General message", "", "Selamat siang {name},\n\n[Tulis pesan Anda di sini]\n\nTerima kasih.\nTMMIN Material Engineering"),
+    "Dear {name},\n\n{message}\n\nBest regards,\nTMMIN - Material Engineering"),
+  T("custom", "email", "invite", "Invitation", "Invitation: {event}",
+    "Dear {name},\n\nWe would like to invite you to {event} on {date} at {place}.\nPlease confirm your attendance by replying to this e-mail.\n\nBest regards,\nTMMIN - Material Engineering"),
+  T("custom", "whatsapp", "general", "General message", "", "Selamat siang {name},\n\n{message}\n\nTerima kasih.\nTMMIN Material Engineering"),
   T("custom", "whatsapp", "invite", "Invitation", "", "Dear {name}, you are invited to [event] on [date] at [place]. Please reply YES to confirm. Thank you."),
 ];
 

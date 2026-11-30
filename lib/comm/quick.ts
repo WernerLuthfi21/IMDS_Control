@@ -17,6 +17,8 @@ export type QuickInput = {
   /** E-mail: the allow-listed mailbox that sends (FOLLOWUP_SENDERS); empty = the flow's own account. */ sender?: string;
   /** A recipient without a value for a {field}: false (default) = skip that recipient; true = send with the field blank. */
   blankMissing?: boolean;
+  /** Fallback text per {field} for recipients without a value (live lists: applied at every run). */
+  defaults?: Record<string, string>;
 };
 
 const EMAIL = /^[^\s@;,<>]+@[^\s@;,<>]+\.[^\s@;,<>]+$/;
@@ -95,6 +97,11 @@ export function buildQuick(i: QuickInput, me: string, now: Date) {
   const urgent = i.mode === "test" || (i.mode === "now" && i.urgent);
   const campaign: Omit<Campaign, "id" | "templateId" | "revisionId"> = { name: label.slice(0, 120), purpose, channel: i.channel, language: "en", sender: String(i.sender || "").slice(0, 120),
     audience: live ? { contactIds: [], source: i.source } : { contactIds: contacts.map((c) => c.id) },
-    sharedFiles: i.files || [], personalFiles: {}, schedule, limits: i.mode === "test" ? { ...limits, quiet: null, cooldownHours: 0 } : urgent ? { ...limits, quiet: null } : limits, values: { ...blanks, ...(urgent ? { __urgent: "1" } : {}) }, status: "active", createdBy: me };
+    sharedFiles: i.files || [], personalFiles: {}, schedule, limits: i.mode === "test" ? { ...limits, quiet: null, cooldownHours: 0 } : urgent ? { ...limits, quiet: null } : limits, values: { ...blanks, ...cleanDefaults(i.defaults), ...(urgent ? { __urgent: "1" } : {}) }, status: "active", createdBy: me };
   return { contacts, purpose, templateName: label.slice(0, 120), revision, campaign };
+}
+
+/** Only plain {field} keys and short text; internal keys (__urgent) cannot be set this way. */
+function cleanDefaults(d: Record<string, string> | undefined): Record<string, string> {
+  return Object.fromEntries(Object.entries(d || {}).filter(([k, v]) => /^[a-z][a-z0-9_]{0,39}$/i.test(k) && typeof v === "string").slice(0, 30).map(([k, v]) => [k, v.slice(0, 2000)]));
 }

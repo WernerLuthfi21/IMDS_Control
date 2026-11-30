@@ -1179,7 +1179,7 @@
        both Trackers have exactly one Follow-up system. The older panels below stay hidden. */
     var frame = document.createElement("iframe");
     frame.id = "fu-embed"; frame.title = "Follow-up"; frame.src = "/embed/tracker-followup";
-    frame.setAttribute("style", "display:block;width:100%;min-height:640px;border:0;background:transparent;color-scheme:normal");
+    frame.setAttribute("style", "display:block;width:100%;min-height:640px;border:0;background:transparent;color-scheme:" + (document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light"));
     (head || follow.firstElementChild).insertAdjacentElement("afterend", frame);
     if (actions) actions.innerHTML = "";
     window.addEventListener("message", function (e) {

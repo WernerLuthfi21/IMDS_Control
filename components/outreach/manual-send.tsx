@@ -3,7 +3,8 @@
 // E-mail → an Outlook draft (.eml with the files attached) per recipient; WhatsApp → the chat opens with the text filled in.
 import { useMemo, useState } from "react";
 import { Copy, ExternalLink, FileDown, Mail, MessageCircle } from "lucide-react";
-import { applyFix, precheck } from "@/lib/outreach/precheck";
+import { applyFix, bakeFills, precheck, withFills, type FieldFill } from "@/lib/outreach/precheck";
+import { FieldsBox } from "./fields";
 import { PrecheckBox } from "./delivery";
 import { buildEml } from "@/lib/followup/eml";
 import { parseRecipients, type QuickRecipient } from "@/lib/comm/quick";
@@ -22,13 +23,15 @@ export function ManualSend({ scope, channel, templates, preset = [], presetLabel
   const [typed, setTyped] = useState(""), [files, setFiles] = useState<File[]>([]), [note, setNote] = useState<Note>(null);
   /** opened = the draft/chat was opened; sent / not = what the user answered to "Did you press Send?". */
   const [done, setDone] = useState<Record<string, "opened" | "sent" | "not">>({}), [picked, setPicked] = useState<QuickRecipient[]>([]);
-  const [blankMissing, setBlankMissing] = useState(false);
+  const [blankMissing, setBlankMissing] = useState(false), [fills, setFills] = useState<FieldFill>({});
   const parsed = useMemo(() => parseRecipients(channel, typed), [channel, typed]);
-  const list = uniq([...preset, ...picked, ...parsed.ok]);
-  const check = precheck({ scope, channel, subject: msg.subject, body: msg.body, recipients: list, badLines: parsed.bad });
+  const base = uniq([...preset, ...picked, ...parsed.ok]), list = withFills(base, fills);
+  const out = { subject: bakeFills(msg.subject, fills), body: bakeFills(msg.body, fills) };
+  const check = precheck({ scope, channel, subject: out.subject, body: out.body, recipients: list, badLines: parsed.bad });
+  const plain = precheck({ scope, channel, subject: msg.subject, body: msg.body, recipients: list });
   const lacking = new Set(blankMissing ? [] : check.missing.flatMap((m) => m.names));
   const vals = (r: QuickRecipient) => { const v: Record<string, string> = { name: r.name, ...(r.values || {}) }; if (blankMissing) for (const m of check.missing) if (!v[m.key]) v[m.key] = ""; return v; };
-  const text = (r: QuickRecipient) => ({ subject: fill(msg.subject, vals(r)), body: fill(msg.body, vals(r)) });
+  const text = (r: QuickRecipient) => ({ subject: fill(out.subject, vals(r)), body: fill(out.body, vals(r)) });
   const mark = (r: QuickRecipient, v: "opened" | "sent" | "not") => setDone((d) => ({ ...d, [key(r)]: v }));
   const sent = list.filter((r) => done[key(r)] === "sent").length;
   async function copy(r: QuickRecipient) {
@@ -61,6 +64,7 @@ export function ManualSend({ scope, channel, templates, preset = [], presetLabel
     </Step>
     <Step n={2} title="Message & files">
       <MessageEditor scope={scope} channel={channel} templates={templates} value={msg} onChange={setMsg} sample={list[0] ? { name: list[0].name, ...(list[0].values || {}) } : undefined}/>
+      <FieldsBox scope={scope} used={plain.used} recipients={base} fills={fills} onChange={setFills}/>
       {channel === "email" ? <DropZone files={files} onChange={setFiles} hint="Attached to every Outlook draft · PDF, PNG, JPG, XLSX"/> : <p className="ob-hint">Files cannot be pre-attached to a WhatsApp chat link: attach them in WhatsApp, or use <b>Automate</b>, which sends the files for you.</p>}
     </Step>
     <Step n={3} title={channel === "email" ? "Open drafts and send from Outlook" : "Open each chat and press Send"} aside={list.length ? <span className="ob-count">{sent}/{list.length} sent</span> : undefined}>

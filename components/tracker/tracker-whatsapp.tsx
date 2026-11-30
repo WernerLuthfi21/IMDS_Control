@@ -1,6 +1,7 @@
 "use client";
 
 import { Delivery } from "@/components/outreach/delivery";
+import { confirmAction } from "@/components/ui/confirm-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findEntry, type Directory } from "@/lib/followup/directory";
 import { TEAM } from "@/lib/followup/render";
@@ -146,7 +147,14 @@ export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady =
   async function blast(mode: "test" | "now" | "schedule", when?: When) {
     const recipients = picked.flatMap((g) => g.to.map((r) => ({ name: r.name || g.name, address: r.phone, values: { msg: msg(g, r), supplier: g.name } })));
     if (!recipients.length || busy) return;
-    if (mode === "now" && !window.confirm(`Send ${recipients.length} WhatsApp message(s) now through the WA Relay? Each supplier gets only its own text.`)) return;
+    if (mode !== "test") {
+      const g0 = picked.find((g) => g.to.length);
+      const ok = await confirmAction({ title: mode === "now" ? `Send ${recipients.length} WhatsApp message${recipients.length === 1 ? "" : "s"} now?` : `Schedule ${recipients.length} WhatsApp message${recipients.length === 1 ? "" : "s"}?`,
+        body: `From the linked WhatsApp via the WA Relay, one by one with a random pause. Each supplier gets only its own parts.${files.length ? ` ${files.length} file(s) attached.` : ""} First message (to ${g0?.name || "—"}):`,
+        preview: g0 ? msg(g0, g0.to[0]) : "", items: recipients.slice(0, 6).map((r) => r.name + " · +" + r.address).concat(recipients.length > 6 ? [`…and ${recipients.length - 6} more`] : []),
+        confirmLabel: mode === "now" ? `Send ${recipients.length} now` : "Schedule" });
+      if (!ok) return;
+    }
     setBusy(mode); setAutoNote(null);
     try {
       const up = files.length ? await uploadFiles(files) : [];
