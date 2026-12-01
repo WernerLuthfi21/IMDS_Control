@@ -11,8 +11,8 @@ import { buildSupplierEmailPayload, parseSenders, pickSender, type Attachment } 
 import { gapHoursFromEnv, recentlySent } from "./guard";
 import { classifyStatus, modelKey, renderSupplierEmail, teamOf, type Bucket, type DueDates, type RenderPart } from "./render";
 import { describe, KIND_NAMES, wibSlot, type Automation } from "./schedule";
-import { EXEC_SUMMARY_MAX_AGE_H, EXEC_SUMMARY_NAME, execSummary, pickLibrary, sanitizeLibrary, type Library } from "./library";
-import { supplierPdf, supplierPdfName } from "./supplier-pdf";
+import { EXEC_SUMMARY_NAME, execSummary, pickLibrary, sanitizeLibrary, type Library } from "./library";
+import { executiveSummaryPdf, supplierPdf, supplierPdfName } from "./supplier-pdf";
 import { buildUnsubmittedXlsx, type XlsxPart } from "@/lib/imds-master/report-xlsx";
 
 type Db = SupabaseClient;
@@ -98,16 +98,21 @@ export async function buildEmails(ctx: Context, a: Automation, o: BuildOptions) 
     const mail = renderSupplierEmail({ template, config: cfg, kind: "recap", supplier: "IMDS Team", code: "", parts, due, sender: senderShort, now: o.now, includeList: false });
     // Only the Tracker's own Executive summary PDF (the same PDF as the "Executive summary PDF" button), saved by the
     // browser. Missing or older than 7 days: the summary is not sent.
+    // The executive summary is drawn NOW from the live shared master (same renderer as the Tracker button, with the
+    // Tracker's saved model settings), so it always matches today's data. Only if that cannot run here is the last
+    // browser copy used — and then never one older than a day.
     const ex = execSummary(lib, o.now), stamp = o.now.toISOString().slice(0, 10);
+    const live = groups.length ? await executiveSummaryPdf(ctx.rows, ctx.due, ex?.prefs || {}, o.now) : null;
+    const nowWib = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(o.now) + " WIB";
     const exWhen = ex ? new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(new Date(ex.at)) + " WIB" : "";
-    const names = ex ? [EXEC_SUMMARY_NAME] : [];
-    const files = async () => (ex ? [{ name: `IMDS_Supplier_Submission_Summary_${stamp}.pdf`, contentType: "application/pdf", contentBytes: ex.base64 }] : []) as Attachment[];
+    const bytes = live ? live.toString("base64") : ex && ex.ageH <= 24 ? ex.base64 : "";
+    const names = bytes ? [EXEC_SUMMARY_NAME] : [];
+    const files = async () => (bytes ? [{ name: `IMDS_Supplier_Submission_Summary_${stamp}.pdf`, contentType: "application/pdf", contentBytes: bytes }] : []) as Attachment[];
     const plan: PlannedEmail = { supplier: `All suppliers (${groups.length})`, code: "", parts: parts.length, to, cc, toFrom: "pic", subject: mail.subject, body: mail.body, attachments: names,
-      info: ex ? `Executive summary PDF made by the Tracker on ${exWhen}${ex.ageH > 24 ? " — over a day old; open the Tracker (Follow-up → Automatic) to update it" : ""}.` : "" };
+      info: live ? `Executive summary PDF drawn from the live master at ${nowWib}.` : ex && bytes ? `Executive summary PDF from the Tracker copy of ${exWhen} (the live drawing was not available).` : "" };
     if (!groups.length) plan.skip = "No supplier has outstanding parts.";
     else if (!to.length) plan.skip = "No e-mail address for any supplier.";
-    else if (!ex) plan.skip = "The executive summary PDF has not been made yet: open the Tracker → Follow-up → Automatic once (it is made from the data on screen).";
-    else if (ex.ageH > EXEC_SUMMARY_MAX_AGE_H) plan.skip = `The executive summary PDF is ${Math.round(ex.ageH / 24)} days old: open the Tracker → Follow-up → Automatic to update it.`;
+    else if (!bytes) plan.skip = ex ? `The executive summary PDF could not be drawn now and the last Tracker copy is from ${exWhen} (over a day old): not sent with old numbers. Open the Tracker → Follow-up → Automatic once, or try again.` : "The executive summary PDF could not be drawn: open the Tracker → Follow-up → Automatic once.";
     out.push({ plan, files, partIds: groups.flatMap((g) => g.rows.map((r) => r.id)) });
     return { out, senderShort, senderEmail, total: groups.length };
   }

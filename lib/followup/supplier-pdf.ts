@@ -3,7 +3,7 @@
 // always receives the same layout. Only if that renderer cannot run (e.g. in unit tests) does the plain text report
 // stand in, and then without spreadsheet error codes or formulas.
 import { buildSupplierReportPdf } from "@/lib/imds-master/report-pdf";
-import { buildModelRegistry, buildTrackerDataset, trackerCell, type MasterRow, type TrackerDueDates } from "@/lib/tracker/shared-master";
+import { buildModelRegistry, buildTrackerDataset, trackerCell, type MasterRow, type ModelPreferences, type TrackerDueDates } from "@/lib/tracker/shared-master";
 
 type Due = { models?: Record<string, string>; suppliers?: Record<string, string> };
 export type SupplierPdf = { name: string; bytes: Buffer; layout: "tracker" | "plain" };
@@ -35,4 +35,23 @@ export async function supplierPdf(supplier: string, code: string, allRows: reado
   } catch { /* renderer not available here: plain report below */ }
   const parts = (fallbackParts || rows).map((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, typeof v === "string" ? trackerCell(v).replace(/^\{.*\}$/, "") || null : v])));
   return { name: supplierPdfName(supplier), bytes: buildSupplierReportPdf(supplier, code, parts as never), layout: "plain" };
+}
+
+/**
+ * The Tracker's "Executive summary PDF", drawn NOW on the server from the live shared master (same renderer as the
+ * button), so a summary e-mail never carries yesterday's numbers. `prefs` = the Tracker's model settings (which models
+ * are in the PDF, labels, colours) saved with the last browser copy. null when the renderer cannot run here.
+ */
+export async function executiveSummaryPdf(allRows: readonly MasterRow[], due: Due, prefs: ModelPreferences = {}, now = new Date()): Promise<Buffer | null> {
+  try {
+    const { trackerPdf } = await import("@/lib/tracker/pdf-export");
+    const bytes = inJakarta(() => {
+      const dataset = buildTrackerDataset(allRows, now);
+      const dueDates: TrackerDueDates = { models: due.models || {}, suppliers: due.suppliers || {}, version: Object.keys(due.models || {}).length || Object.keys(due.suppliers || {}).length ? 1 : 0 };
+      const models = buildModelRegistry(dataset.active, prefs, dueDates, now);
+      const { doc } = trackerPdf({ models, due: dueDates, refreshedAt: now.toISOString(), contacts: [], fixture: false });
+      return Buffer.from(doc.output("arraybuffer"));
+    });
+    return bytes.length > 100 && bytes.subarray(0, 4).toString("latin1") === "%PDF" ? bytes : null;
+  } catch { return null; }
 }

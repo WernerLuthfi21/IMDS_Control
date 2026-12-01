@@ -249,7 +249,7 @@ Semua e-mail ke supplier sekarang lewat **satu tempat**. Tombol *Remind*, *Send 
 
 1. Vercel → Settings → Environment Variables: tambah `CRON_SECRET` (acak, panjang), pastikan `SUPABASE_SERVICE_ROLE_KEY`, `POWER_AUTOMATE_EMAIL_URL`, `POWER_AUTOMATE_SECRET` dan `APP_BASE_URL` ada, lalu **Redeploy**.
 2. Tracker → Follow-up → tab **Automatic** → **+ New automation**:
-   - jenis: follow-up per supplier, request per supplier, atau **ringkasan ke semua supplier** (satu e-mail, hanya berisi **Executive summary PDF** dari Tracker, sama dengan tombolnya; dibuat browser dan disimpan otomatis saat tab Automatic dibuka, sebelum preview/Send now, atau lewat *Update it now*; jika belum ada atau lebih dari 7 hari, ringkasan tidak dikirim);
+   - jenis: follow-up per supplier, request per supplier, atau **ringkasan ke semua supplier** (satu e-mail, hanya berisi **Executive summary PDF** dari Tracker, sama dengan tombolnya; saat dikirim, server menggambar ulang PDF itu dari master terbaru dengan pengaturan model Tracker, jadi angkanya selalu angka hari itu; salinan browser hanya cadangan dan tidak pernah dikirim bila lebih dari 1 hari);
    - frekuensi: tiap minggu, tiap 2 minggu (pilih minggu pertama), atau tiap bulan (minggu ke-1 sampai ke-4, atau minggu terakhir);
    - hari dan jam (WIB), model, part, template, pengirim, CC, file (PDF, Excel, dan **Standard files**);
    - **pengingat ke PIC TMMIN** (default 24 jam sebelumnya, ke e-mail pengirim; bisa diubah). Isinya daftar lengkap supplier, penerima, CC dan file.

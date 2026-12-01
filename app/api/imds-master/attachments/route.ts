@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthContext } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { canAccessImdsTracker } from "@/lib/security/imds-tracker";
-import { EXEC_SUMMARY_ID, EXEC_SUMMARY_NAME, LIBRARY_MAX_FILE, LIBRARY_MAX_FILES, execSummary, listLibrary, safeName, sanitizeLibrary, type LibraryFile } from "@/lib/followup/library";
+import { cleanPrefs, EXEC_SUMMARY_ID, EXEC_SUMMARY_NAME, LIBRARY_MAX_FILE, LIBRARY_MAX_FILES, execSummary, listLibrary, safeName, sanitizeLibrary, type LibraryFile } from "@/lib/followup/library";
 
 export const runtime = "nodejs";
 const HINT = "The file library needs a one-time database update: run supabase/migrations/20261123010000_tracker_attachment_library.sql in the Supabase SQL editor.";
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await getAuthContext();
   if (!auth.userId) return NextResponse.json({ error: "Authentication required." }, { status: 401 });
-  const body = await request.json().catch(() => null) as { action?: string; name?: string; contentType?: string; base64?: string; note?: string; replaceId?: string } | null;
+  const body = await request.json().catch(() => null) as { action?: string; name?: string; contentType?: string; base64?: string; note?: string; replaceId?: string; prefs?: unknown } | null;
   if (body?.action === "exec-summary") {
     if (!["admin", "preparer", "reviewer"].includes(auth.role || "")) return NextResponse.json({ error: "Preparer, reviewer or admin role is required." }, { status: 403 });
     const bytes = Buffer.from(String(body.base64 || ""), "base64");
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const { lib, version } = await read(db0);
-        const f: LibraryFile = { id: EXEC_SUMMARY_ID, name: EXEC_SUMMARY_NAME, contentType: "application/pdf", size: bytes.length, base64: bytes.toString("base64"), at: new Date().toISOString(), by: auth.email || auth.userId };
+        const f: LibraryFile = { id: EXEC_SUMMARY_ID, name: EXEC_SUMMARY_NAME, contentType: "application/pdf", size: bytes.length, base64: bytes.toString("base64"), at: new Date().toISOString(), by: auth.email || auth.userId, prefs: cleanPrefs(body.prefs) };
         try { await write(db0, auth.userId, [...lib.files.filter((x) => x.id !== EXEC_SUMMARY_ID), f], version); return NextResponse.json({ ok: true, at: f.at, size: f.size }); }
         catch (e) { if (attempt === 2 || !/same moment/.test(e instanceof Error ? e.message : "")) throw e; }
       }

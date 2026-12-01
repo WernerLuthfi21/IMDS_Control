@@ -185,9 +185,10 @@ describe("automation e-mails", () => {
     expect(b.out[0].plan.skip).toBeUndefined();
     const files = await b.out[0].files();
     expect(files.map((f) => [f.name, f.contentBytes])).toEqual([["IMDS_Supplier_Submission_Summary_2026-11-23.pdf", pdf]]);
-    expect((await buildEmails(ctx, a, { now })).out[0].plan.skip).toMatch(/has not been made yet/);
-    expect((await buildEmails(withPdf("2026-11-10T00:00:00Z"), a, { now })).out[0].plan.skip).toMatch(/13 days old/);
-    expect((await buildEmails(withPdf("2026-11-21T00:00:00Z"), a, { now })).out[0].plan.info).toMatch(/over a day old/);
+    // (Here the live renderer is not loaded, so the browser copy is the fallback — never an old one.)
+    expect((await buildEmails(ctx, a, { now })).out[0].plan.skip).toMatch(/could not be drawn/);
+    expect((await buildEmails(withPdf("2026-11-10T00:00:00Z"), a, { now })).out[0].plan.skip).toMatch(/not sent with old numbers/);
+    expect((await buildEmails(withPdf("2026-11-21T00:00:00Z"), a, { now })).out[0].plan.skip).toMatch(/over a day old/);
   });
   it("the executive summary PDF is a system file: not in the list, found by execSummary", () => {
     const lib = sanitizeLibrary({ files: [{ id: EXEC_SUMMARY_ID, name: "x.pdf", contentType: "application/pdf", base64: "JVBERi0=", at: "2026-11-23T00:00:00Z" }] });
