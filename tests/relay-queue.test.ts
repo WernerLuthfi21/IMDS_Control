@@ -41,3 +41,37 @@ describe("WA relay protocol 2", () => {
     expect(bot).toMatch(/Math\.min\(60/);
   });
 });
+
+describe("stuck hand-offs from before bot 2.4 can be cancelled, deleted and sent again", () => {
+  it("cancel turns them into 'never confirmed', delete is not blocked, Send again re-queues them", async () => {
+    const { cancelCampaign, sendingNow, resendUnconfirmed } = await import("@/lib/comm/cleanup");
+    const { NEVER_CONFIRMED, SENDING } = await import("@/lib/comm/relay-queue");
+    const old = new Date(Date.now() - 30 * 60_000).toISOString(), soon = new Date(Date.now() + 10 * 60_000).toISOString();
+    const jobs: Record<string, unknown>[] = [
+      { id: "a", campaign_id: "c", channel: "whatsapp", status: "handed_off", reason: null, updated_at: old, lease_until: soon, attempts: 1, history: [] },
+      { id: "b", campaign_id: "c", channel: "whatsapp", status: "handed_off", reason: SENDING, updated_at: old, lease_until: soon, attempts: 1, history: [] },
+    ];
+    const attempts: Record<string, unknown>[] = [];
+    const campaigns: Record<string, unknown>[] = [{ id: "c", status: "completed" }];
+    // Tiny fake of the PostgREST builder (eq / in / lt / gt / limit / select / update / maybeSingle / count).
+    const db = { from(t: string) {
+      const rows = t === "comm_jobs" ? jobs : t === "comm_attempts" ? attempts : campaigns;
+      let f: ((r: Record<string, unknown>) => boolean)[] = [], patch: Record<string, unknown> | null = null, head = false;
+      const q: Record<string, unknown> = {
+        select(_c?: string, o?: { head?: boolean }) { head = Boolean(o?.head); return q; }, update(p: Record<string, unknown>) { patch = p; return q; },
+        eq(k: string, v: unknown) { f.push((r) => r[k] === v); return q; }, in(k: string, v: unknown[]) { f.push((r) => v.includes(r[k])); return q; },
+        lt(k: string, v: string) { f.push((r) => String(r[k]) < v); return q; }, gt(k: string, v: string) { f.push((r) => String(r[k]) > v); return q; }, limit() { return q; },
+        then(ok: (v: unknown) => void) { const hit = rows.filter((r) => f.every((g) => g(r))); if (patch) hit.forEach((r) => Object.assign(r, patch)); f = []; ok(head ? { count: hit.length } : { data: hit }); },
+      };
+      return q;
+    } };
+    await cancelCampaign(db as never, "c");
+    expect(jobs[0]).toMatchObject({ status: "cancelled", reason: NEVER_CONFIRMED });
+    expect(jobs[1].status).toBe("handed_off"); // really leaving now: left alone
+    expect([...await sendingNow(db as never, ["c"])]).toEqual(["c"]);
+    jobs[1].status = "accepted";
+    expect([...await sendingNow(db as never, ["c"])]).toEqual([]);
+    expect(await resendUnconfirmed(db as never, "c")).toBe(1);
+    expect(jobs[0]).toMatchObject({ status: "queued", attempts: 0 });
+  });
+});

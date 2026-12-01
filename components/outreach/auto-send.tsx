@@ -4,6 +4,7 @@
 //   3 Message & files · 4 When (now / once / daily / weekly / every 2 weeks / monthly at an exact time) ·
 //   5 Safety (daily limit, skip recently messaged, sending hours) · 6 Review → Send test to me · Blast now / Save automation.
 // Saved automations are listed underneath with their next runs; Edit loads one back into the builder.
+import { NEVER_CONFIRMED } from "@/lib/comm/relay-queue";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { parseRecipients, purposeOf, type QuickRecipient } from "@/lib/comm/quick";
 import { slotsBetween } from "@/lib/comm/schedule";
@@ -306,6 +307,7 @@ export function Automations({ data, reload, scope, channel, onEdit }: { data: Co
   const mine = (data?.campaigns || []).filter((c) => c.channel === channel && (c.purpose === purpose || (scope === "tracker" && c.purpose === "imds-followup")));
   const jobsOf = (id: string) => ((data?.jobs || []) as JobRow[]).filter((j) => (j.campaign_id || j.campaignId) === id);
   const n = (id: string, set: string[]) => jobsOf(id).filter((j) => set.includes(j.status)).length;
+  const unconfirmed = (id: string) => jobsOf(id).filter((j) => j.status === "unknown" || (j.status === "cancelled" && j.reason === NEVER_CONFIRMED)).length;
   const scheduled = mine.filter((c) => (c.status === "active" || c.status === "paused") && (c.schedule.kind === "recurring" || (c.schedule.kind === "once" && isFuture(c.schedule.at) && !jobsOf(c.id).length)));
   const waiting = mine.filter((c) => !scheduled.includes(c) && c.status !== "stopped" && n(c.id, WAIT) > 0);
   const history = mine.filter((c) => !scheduled.includes(c) && !waiting.includes(c));
@@ -340,7 +342,8 @@ export function Automations({ data, reload, scope, channel, onEdit }: { data: Co
       <div><b>{c.name}</b><span className="ob-hint">{describeWhen(c)} · {who(c)}</span></div>{tally(c)}
       <span className="status status-gray">{c.status === "completed" ? "done" : c.status}</span>
       {details(c)}
-      {c.channel === "whatsapp" && n(c.id, ["unknown"]) > 0 && <button type="button" className="btn btn-sm" disabled={!!busy} title="Messages the sender never confirmed" onClick={() => { if (window.confirm(`${n(c.id, ["unknown"])} message(s) of “${c.name}” were never confirmed by the sender. Messages with no send attempt on record go back to the queue; any with a recorded attempt are left alone (they may have gone out). Send again?`)) void act({ action: "resend-unconfirmed", id: c.id }, (j) => (j.requeued ? `${j.requeued} message(s) back in the queue.` : "Nothing to send again: the sender reported an attempt for each, so they may have gone out. Check WhatsApp on the phone."), "u" + c.id); }}>Send again</button>}
+      {n(c.id, WAIT) > 0 && <button type="button" className="btn btn-sm ob-danger" disabled={!!busy} onClick={() => void act({ action: "cancel-send", id: c.id }, (j) => `Cancelled ${j.cancelled} message(s) that were not sent.`, "c" + c.id)}>Cancel waiting</button>}
+      {c.channel === "whatsapp" && unconfirmed(c.id) > 0 && <button type="button" className="btn btn-sm" disabled={!!busy} title="Messages the sender never confirmed" onClick={() => { if (window.confirm(`${unconfirmed(c.id)} message(s) of “${c.name}” were never confirmed by the sender. Messages with no send attempt on record go back to the queue; any with a recorded attempt are left alone (they may have gone out). Send again?`)) void act({ action: "resend-unconfirmed", id: c.id }, (j) => (j.requeued ? `${j.requeued} message(s) back in the queue.` : "Nothing to send again: the sender reported an attempt for each, so they may have gone out. Check WhatsApp on the phone."), "u" + c.id); }}>Send again</button>}
       {onEdit && <button type="button" className="btn btn-sm" onClick={() => onEdit(c, true)}>Copy</button>}
       <button type="button" className="btn btn-sm ob-danger" disabled={!!busy} onClick={() => { if (window.confirm(`Delete “${c.name}” with its log? This cannot be undone.`)) void act({ action: "delete-sends", ids: [c.id] }, deleted, "d" + c.id); }}>Delete</button></li>)}</ul>}
     <NoteLine note={note}/>

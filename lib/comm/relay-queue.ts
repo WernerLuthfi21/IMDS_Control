@@ -10,6 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const RELAY_PROTO = 2;
 export const PICKED_UP = "Picked up by the WhatsApp sender; not sent yet.";
+export const NEVER_CONFIRMED = "Not sent: the WhatsApp sender never confirmed it. Use Send again to queue it.";
 export const SENDING = "The WhatsApp sender is sending it now.";
 export const PICKUP_LEASE_MS = 5 * 60_000; // time to download files and confirm before it goes back to the queue
 export const SENDING_LEASE_MS = 45 * 60_000;

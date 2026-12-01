@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PICKED_UP } from "@/lib/comm/relay-queue";
+import { NEVER_CONFIRMED, PICKED_UP, SENDING } from "@/lib/comm/relay-queue";
 
 /** Deletes sends and their log for good (jobs, attempts, runs, the campaign, its one-off message template).
  *  Service role only (RLS keeps these tables read-only for people). Returns how many campaigns were removed. */
@@ -34,14 +34,27 @@ export async function cancelCampaign(db: SupabaseClient, id: string) {
   const { data } = await db.from("comm_jobs").update({ status: "cancelled", reason: "Cancelled by a person before it was sent.", updated_at: now }).eq("campaign_id", id).in("status", ["queued", "claimed"]).select("id");
   // Picked up by the WhatsApp sender but not confirmed as sending: the bot asks before it presses send, so this stops it.
   const { data: picked } = await db.from("comm_jobs").update({ status: "cancelled", reason: "Cancelled by a person before it was sent.", updated_at: now }).eq("campaign_id", id).eq("status", "handed_off").eq("reason", PICKED_UP).select("id");
-  return (data || []).length + (picked || []).length;
+  // Handed off before bot 2.4 (claim answer lost: no attempt ever recorded, nothing reported for minutes): it never
+  // reached the phone. Cancel it so the send can be stopped / deleted; "Send again" can queue it later.
+  const old = new Date(Date.now() - 3 * 60_000).toISOString();
+  const { data: stuck } = await db.from("comm_jobs").select("id,reason").eq("campaign_id", id).eq("status", "handed_off").lt("updated_at", old).limit(500);
+  let n = 0;
+  for (const j of stuck || []) {
+    if (j.reason === SENDING) continue;
+    const { count } = await db.from("comm_attempts").select("id", { count: "exact", head: true }).eq("job_id", j.id);
+    if (count) continue;
+    const { data: u } = await db.from("comm_jobs").update({ status: "cancelled", reason: NEVER_CONFIRMED, updated_at: now }).eq("id", j.id).eq("status", "handed_off").select("id");
+    n += u?.length || 0;
+  }
+  return (data || []).length + (picked || []).length + n;
 }
 
 /** Jobs of these sends that are leaving right now (the sender confirmed it is sending): they cannot be deleted yet. */
 export async function sendingNow(db: SupabaseClient, ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set();
-  const { data } = await db.from("comm_jobs").select("campaign_id,reason,lease_until").in("campaign_id", ids).eq("status", "handed_off").gt("lease_until", new Date().toISOString());
-  return new Set((data || []).filter((r) => r.reason !== PICKED_UP).map((r) => String(r.campaign_id)));
+  const { data } = await db.from("comm_jobs").select("campaign_id,reason,lease_until,updated_at").in("campaign_id", ids).eq("status", "handed_off").gt("lease_until", new Date().toISOString());
+  const recent = Date.now() - 3 * 60_000;
+  return new Set((data || []).filter((r) => r.reason === SENDING || (r.reason !== PICKED_UP && Date.parse(String(r.updated_at)) > recent)).map((r) => String(r.campaign_id)));
 }
 
 /**
@@ -50,13 +63,14 @@ export async function sendingNow(db: SupabaseClient, ids: string[]): Promise<Set
  */
 export async function resendUnconfirmed(db: SupabaseClient, id: string): Promise<number> {
   const now = new Date().toISOString();
-  const { data: jobs } = await db.from("comm_jobs").select("id,history,attempts").eq("campaign_id", id).eq("channel", "whatsapp").eq("status", "unknown").limit(500);
+  const { data: jobs } = await db.from("comm_jobs").select("id,history,attempts,status,reason").eq("campaign_id", id).eq("channel", "whatsapp").in("status", ["unknown", "cancelled"]).limit(1000);
   let n = 0;
   for (const j of jobs || []) {
+    if (j.status === "cancelled" && j.reason !== NEVER_CONFIRMED) continue; // cancelled by a person on purpose
     const { count } = await db.from("comm_attempts").select("id", { count: "exact", head: true }).eq("job_id", j.id);
     if (count) continue; // the sender reported something: it may have gone out, never resend blindly
     const { data } = await db.from("comm_jobs").update({ status: "queued", claim_token: null, lease_until: null, attempts: Math.max(0, Number(j.attempts) - 1), reason: "Sent again by a person: the sender never confirmed the first try.", updated_at: now,
-      history: [...((j.history as unknown[]) || []), { at: now, status: "queued", basis: "send again: no attempt was ever recorded" }] }).eq("id", j.id).eq("status", "unknown").select("id");
+      history: [...((j.history as unknown[]) || []), { at: now, status: "queued", basis: "send again: no attempt was ever recorded" }] }).eq("id", j.id).eq("status", j.status).select("id");
     n += data?.length || 0;
   }
   if (n) await db.from("comm_campaigns").update({ status: "completed", updated_at: now }).eq("id", id).eq("status", "stopped");
