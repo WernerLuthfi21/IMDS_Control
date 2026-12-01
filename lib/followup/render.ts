@@ -3,7 +3,7 @@
 import { fullSenderName, signOff, type FollowupConfig, type Template } from "./center";
 
 /** The IMDS team (Tracker "Sender" list). Same as SENDERS in private/imds-tracker.html; a test keeps them equal. */
-export const TEAM: Record<string, string> = { Aiko: "emd.magang3@toyota.co.id", Ayu: "eka.ayu@toyota.co.id", Jasmin: "emd.magang10@toyota.co.id", Werner: "emd.magang9@toyota.co.id" };
+export { TEAM, teamOf } from "./team";
 
 export type Bucket = "missing" | "rejected" | "process" | "complete" | "review" | "stop";
 const RULES = {

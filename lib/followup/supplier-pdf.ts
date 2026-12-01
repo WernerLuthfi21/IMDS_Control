@@ -1,0 +1,38 @@
+// The supplier PDF attached by the server (Automate, Compose without a browser copy) is drawn by the SAME renderer as
+// the Tracker's "Supplier PDF" button (lib/tracker/pdf-export.ts → the approved Tracker report code), so a supplier
+// always receives the same layout. Only if that renderer cannot run (e.g. in unit tests) does the plain text report
+// stand in, and then without spreadsheet error codes or formulas.
+import { buildSupplierReportPdf } from "@/lib/imds-master/report-pdf";
+import { buildModelRegistry, buildTrackerDataset, trackerCell, type MasterRow, type TrackerDueDates } from "@/lib/tracker/shared-master";
+
+type Due = { models?: Record<string, string>; suppliers?: Record<string, string> };
+export type SupplierPdf = { name: string; bytes: Buffer; layout: "tracker" | "plain" };
+
+/** Runs `fn` with the process clock in Jakarta time, so dates printed on the PDF match what the team sees. */
+function inJakarta<T>(fn: () => T): T {
+  const before = process.env.TZ;
+  process.env.TZ = "Asia/Jakarta";
+  try { return fn(); } finally { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; }
+}
+
+/** The file name the Tracker button uses: IMDS_<SUPPLIER>.pdf */
+export const supplierPdfName = (supplier: string) => "IMDS_" + supplier.replace(/[^a-z0-9]+/gi, "_") + ".pdf";
+
+export async function supplierPdf(supplier: string, code: string, allRows: readonly MasterRow[], due: Due, now = new Date(),
+  fallbackParts?: Parameters<typeof buildSupplierReportPdf>[2]): Promise<SupplierPdf> {
+  const rows = allRows.filter((r) => trackerCell(r.company_name).toUpperCase() === supplier.trim().toUpperCase());
+  try {
+    const { trackerPdf } = await import("@/lib/tracker/pdf-export");
+    const bytes = inJakarta(() => {
+      const dataset = buildTrackerDataset(rows, now);
+      const dueDates: TrackerDueDates = { models: due.models || {}, suppliers: due.suppliers || {}, version: 0 };
+      const models = buildModelRegistry(dataset.active, {}, dueDates, now);
+      const pic = rows.map((r) => trackerCell(r.main_pic_email)).find((e) => e && e !== "0") || "";
+      const { doc } = trackerPdf({ models, due: dueDates, refreshedAt: now.toISOString(), contacts: [{ company: supplier, pic, cc: "", spv: "", note: "" }], fixture: false }, supplier);
+      return Buffer.from(doc.output("arraybuffer"));
+    });
+    if (bytes.length > 100 && bytes.subarray(0, 4).toString("latin1") === "%PDF") return { name: supplierPdfName(supplier), bytes, layout: "tracker" };
+  } catch { /* renderer not available here: plain report below */ }
+  const parts = (fallbackParts || rows).map((p) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, typeof v === "string" ? trackerCell(v).replace(/^\{.*\}$/, "") || null : v])));
+  return { name: supplierPdfName(supplier), bytes: buildSupplierReportPdf(supplier, code, parts as never), layout: "plain" };
+}

@@ -1166,7 +1166,8 @@
     var $ = function (id) { return box.querySelector("#" + id); };
     var auto = null, wa = null;
     var S = { lib: [], kind: "followup", scope: "open", models: [], only: "", selected: {}, edits: {}, results: {}, sending: false, mode: "queues", ready: false, open: "" };
-    var team = function () { return typeof SENDERS === "object" ? SENDERS : {}; };
+    // The team saved in Templates → Signature & layout (followup_config.team); the built-in list until it loads.
+    var team = function () { return mailCfg && mailCfg.team && Object.keys(mailCfg.team).length ? mailCfg.team : (typeof SENDERS === "object" ? SENDERS : {}); };
     var saved = {}; try { saved = JSON.parse(lsGet(MAIL_KEY) || "{}"); } catch (e) { saved = {}; }
     ["kind", "scope"].forEach(function (k) { if (saved[k]) S[k] = saved[k]; });
     if (!KIND_META[S.kind]) S.kind = "followup";

@@ -6,7 +6,9 @@ import { postToFlow } from "@/lib/automation/flow";
 import { emailsOf } from "@/lib/followup/recipients";
 import { buildSupplierEmailPayload, toHtml, parseSenders, pickSender, MAX_ATTACHMENT_BYTES, type Attachment } from "@/lib/followup/payload";
 import { gapHoursFromEnv, recentlySent } from "@/lib/followup/guard";
-import { buildSupplierReportPdf } from "@/lib/imds-master/report-pdf";
+import { supplierPdf } from "@/lib/followup/supplier-pdf";
+import { MASTER_COLS } from "@/lib/followup/scheduled-run";
+import type { MasterRow } from "@/lib/tracker/shared-master";
 import { buildUnsubmittedXlsx, type XlsxPart } from "@/lib/imds-master/report-xlsx";
 import { DEFAULT_CONFIG, KINDS, mergeCc, sanitizeConfig, signOff, type Kind } from "@/lib/followup/center";
 import { buildEml, emlFileName } from "@/lib/followup/eml";
@@ -140,7 +142,13 @@ export async function POST(request: NextRequest) {
     if (browserPdf.length < 100 || browserPdf.subarray(0, 4).toString("latin1") !== "%PDF") return NextResponse.json({ error: "The supplier PDF from the Tracker is not a valid PDF. Nothing was sent." }, { status: 422 });
     if (browserPdf.length > MAX_ATTACHMENT_BYTES) return NextResponse.json({ error: "The supplier PDF is larger than 10 MB. Nothing was sent." }, { status: 413 });
     attachments.push({ name: `${stem}.pdf`, contentType: "application/pdf", contentBytes: browserPdf.toString("base64") });
-  } else if (!recap && wantPdf && parts.length) attachments.push({ name: `${stem}.pdf`, contentType: "application/pdf", contentBytes: buildSupplierReportPdf(supplierName, supplierCode, parts).toString("base64") });
+  } else if (!recap && wantPdf && parts.length) {
+    // No copy from the browser: the server draws the same Tracker supplier PDF from the shared master.
+    const { data: supRows } = await supabase.from("imds_master_parts").select(MASTER_COLS).ilike("company_name", supplierName.replace(/[%_]/g, "\\$&")).limit(5000);
+    const { data: dueRow } = await supabase.from("imds_tracker_settings").select("value").eq("key", "due_dates").maybeSingle();
+    const pdf = await supplierPdf(supplierName, supplierCode, (supRows || []) as unknown as MasterRow[], (dueRow?.value || {}) as { models?: Record<string, string>; suppliers?: Record<string, string> }, new Date(), parts as never);
+    attachments.push({ name: pdf.name, contentType: "application/pdf", contentBytes: pdf.bytes.toString("base64") });
+  }
   if (wantXlsx && parts.length) attachments.push({ name: `${stem}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBytes: (await buildUnsubmittedXlsx(recap ? "ALL SUPPLIERS" : supplierName, supplierCode, parts)).toString("base64") });
   // Standard files from the library (e.g. the IMDS Supplier Check Form template), attached exactly as uploaded.
   const libIds = Array.isArray(body.attachments?.library) ? body.attachments!.library!.map(String).slice(0, 10) : [];

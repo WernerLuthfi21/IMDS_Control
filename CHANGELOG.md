@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-01 · Tracker e-mails: same supplier PDF as the Tracker, editable senders, real test, copy part numbers
+
+- Automatic e-mails (and Compose without a browser copy) now attach the same "Supplier PDF" as the Tracker button (`lib/followup/supplier-pdf.ts`, drawn on the server by the Tracker's own renderer, Jakarta time), named `IMDS_<SUPPLIER>.pdf`, with exactly that supplier's parts. The old text report is only a fallback and no longer prints `{"error":"#N/A"}` or formulas.
+- Senders (TMMIN team) are editable: Tracker → Templates → Signature & layout → Senders (short name + mailbox, add / remove); used by Compose, Automate, WhatsApp, CC and the legacy Tracker. Aiko's mailbox is now aiko.barjera@toyota.co.id; the old address is rewritten in saved CC lists and reminder lists. The screen says which senders are not yet allowed in `FOLLOWUP_SENDERS` (then the flow's own mailbox sends).
+- Automate test: choose where the test goes (up to 5 addresses, remembered) and which supplier's e-mail to use; sent from the automation's sender; the result names the recipients, the sender and the files. Run history shows why a supplier failed.
+- Copy part numbers: per supplier and for the whole queue (Who needs follow-up), in Compose, and for selected / shown Judgement records.
+- Follow-up layout keeps a readable width on wide screens; single inputs no longer stretch across the page.
+
 ## 2026-12-01 · WA Relay 2.2.0: stable QR after logout
 
 - Fix: after a logout or "Show a new QR" the bot could run two WhatsApp connections at once (the logout's own close event started a second one), which replaced each other so no QR settled ("Bot running — connecting…" forever). Now exactly one connection: older sockets are ignored and only one reconnect is ever pending; "Show a new QR" no longer waits on a logout that never answers.

@@ -24,7 +24,7 @@ function readSaved(): Saved { try { return JSON.parse(localStorage.getItem(KEY) 
  */
 /** `auto`: Follow-up → WhatsApp → Automate. Same selection and per-supplier messages; the WA Relay bot sends them
  *  (via /api/comm quick-send, the text of each supplier travels as its own {msg}) instead of you opening every chat. */
-export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady = false, onSent }: { parts: TrackerPart[]; models: TrackerModel[]; dir: Directory | null; fixture?: boolean; auto?: boolean; relayReady?: boolean; onSent?: () => void }) {
+export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady = false, onSent, team = TEAM }: { parts: TrackerPart[]; models: TrackerModel[]; dir: Directory | null; fixture?: boolean; auto?: boolean; relayReady?: boolean; onSent?: () => void; team?: Record<string, string> }) {
   const [saved] = useState(readSaved);
   const [kind, setKind] = useState<"supplier" | "community">("supplier");
   const [scope, setScope] = useState(saved.scope || "open");
@@ -38,8 +38,8 @@ export function TrackerWhatsApp({ parts, models, dir, auto = false, relayReady =
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [where, setWhere] = useState<Where>(saved.where || "web");
   const [list, setList] = useState(saved.list !== false);
-  const senders = Object.keys(TEAM);
-  const [sender, setSender] = useState(saved.sender && TEAM[saved.sender] ? saved.sender : senders[0]);
+  const senders = Object.keys(team);
+  const [sender, setSender] = useState(saved.sender && team[saved.sender] ? saved.sender : senders[0]);
   const [sel, setSel] = useState<Record<string, boolean>>({});
   const [open, setOpen] = useState("");
   const [q, setQ] = useState("");

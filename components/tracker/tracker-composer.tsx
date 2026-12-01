@@ -1,9 +1,10 @@
 "use client";
 
+import { CopyParts } from "./tracker-queues";
 import { useRef, useState } from "react";
 import type { FollowupConfig } from "@/lib/followup/center";
 import { resolveContacts, type Directory } from "@/lib/followup/directory";
-import { renderSupplierEmail, TEAM } from "@/lib/followup/render";
+import { renderSupplierEmail, teamOf } from "@/lib/followup/render";
 import { isSupplierAction, type TrackerDueDates, type TrackerModel, type TrackerPart } from "@/lib/tracker/shared-master";
 
 export type Account = { configured?: boolean; canSend?: boolean; canDraft?: boolean; me?: string; senders?: { name: string; email?: string }[]; lastSent?: Record<string, string>; gapHours?: number };
@@ -38,7 +39,8 @@ export function TrackerComposer({ parts, models, due, config, dir, files, accoun
   const [picked, setPicked] = useState(initialSupplier);
   const [working, setWorking] = useState(false);
   const [templateId, setTemplateId] = useState("");
-  const senders = account.senders?.length ? account.senders.map((s) => s.name) : Object.keys(TEAM);
+  const TEAM = teamOf(config);
+  const senders = [...new Set([...Object.keys(TEAM), ...(account.senders || []).map((s) => s.name)])];
   const [sender, setSender] = useState("");
   const [roles, setRoles] = useState(config.ccRoles);
   const [extra, setExtra] = useState("");
@@ -70,7 +72,7 @@ export function TrackerComposer({ parts, models, due, config, dir, files, accoun
 
   const rec = (() => {
     const c = resolveContacts(dir || {}, company, { vendorCode: scope[0]?.vendorCode, masterEmail: String(scope[0]?.source.main_pic_email || ""), fallbackMid: config.fallbackMid !== false });
-    const me = account.senders?.find((s) => s.name === from)?.email || TEAM[from] || "";
+    const me = TEAM[from] || account.senders?.find((s) => s.name === from)?.email || "";
     let cc = [...config.requiredCc, ...Object.values(TEAM), ...c.ccAlways];
     if (roles.mid) cc = cc.concat(c.mid); if (roles.top) cc = cc.concat(c.top); if (roles.dir) cc = cc.concat(c.dir); if (roles.buyer && c.buyer) cc = cc.concat(c.buyer.emails);
     cc = cc.concat(splitMails(extra));
@@ -113,6 +115,7 @@ export function TrackerComposer({ parts, models, due, config, dir, files, accoun
       <div className="trk-compose-set">
         <label>Supplier<select value={company} onChange={(e) => { setPicked(e.target.value); setResult(null); }}>{names.map((n) => <option key={n}>{n}</option>)}</select></label>
         <label className="trk-check"><input type="checkbox" checked={working} onChange={(e) => setWorking(e.target.checked)} /> Include working parts</label>
+        <div className="trk-copy-row"><span>{scope.length} part(s)</span><CopyParts parts={scope.map((p) => p.partNo)} label={`Copy ${company} part numbers`} text="Copy part numbers" /></div>
         <label>Template<select value={template?.id ?? ""} onChange={(e) => setTemplateId(e.target.value)}>{config.templates.filter((t) => t.kind !== "recap").map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         <label>Sender<select value={from} onChange={(e) => setSender(e.target.value)}>{senders.map((n) => <option key={n}>{n}</option>)}</select></label>
         <fieldset className="trk-fieldset"><legend>CC</legend>

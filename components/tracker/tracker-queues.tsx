@@ -251,10 +251,11 @@ export function TrackerQueues({
                           : "—"}
                       </td>
                     )}
-                    <td>
+                    <td className="trk-actions-cell">
                       <a className="trk-link" href={compose(name)}>
                         Remind
                       </a>
+                      <CopyParts parts={rows.map((r) => r.partNo)} label={`Copy ${name} part numbers`} />
                     </td>
                   </tr>
                 );
@@ -262,8 +263,27 @@ export function TrackerQueues({
             </tbody>
           </table>
           {!sorted.length && <p>No suppliers in this queue.</p>}
+          {sorted.length > 0 && (
+            <p className="trk-copy-all">
+              <CopyParts parts={sorted.flatMap(([, rows]) => rows.map((r) => r.partNo))} label="Copy all part numbers in this queue" text="Copy all part numbers" />
+            </p>
+          )}
         </div>
       )}
     </section>
   );
+}
+
+/** One click: the part numbers (one per line, no duplicates) on the clipboard, ready to paste into IMDS / Excel. */
+export function CopyParts({ parts, label, text = "Copy parts" }: { parts: string[]; label: string; text?: string }) {
+  const [done, setDone] = useState("");
+  const list = [...new Set(parts.map((p) => p.trim()).filter(Boolean))];
+  async function copy() {
+    try { await navigator.clipboard.writeText(list.join("\n")); setDone(`Copied ${list.length}`); }
+    catch { setDone("Copy blocked by the browser"); }
+    window.setTimeout(() => setDone(""), 2500);
+  }
+  return <button type="button" className="btn btn-sm trk-copy" aria-label={label} title={label} disabled={!list.length} onClick={() => void copy()}>
+    <span aria-live="polite">{done || text}</span>
+  </button>;
 }
