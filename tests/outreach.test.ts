@@ -173,7 +173,7 @@ describe("automation schedules, live lists, safety (SYNTHETIC)", () => {
   it("relay settings: sanitised, hours check in WIB, risk wording", async () => {
     const { sanitizeRelaySettings, inSendingHours, riskOf } = await import("@/lib/comm/relay-settings");
     const s = sanitizeRelaySettings({ dailyCap: 5000, minGapSec: 1, maxGapSec: 2, hours: { from: "08:00", to: "17:00" } });
-    expect(s).toEqual({ dailyCap: 1000, minGapSec: 5, maxGapSec: 5, hours: { from: "08:00", to: "17:00" } });
+    expect(s).toEqual({ dailyCap: 60, minGapSec: 5, maxGapSec: 5, hours: { from: "08:00", to: "17:00" } }); // at most 60 a day
     expect(inSendingHours(s, new Date("2026-11-30T18:00:00Z"))).toBe(false); // 01:00 WIB
     expect(inSendingHours({ ...s, hours: null }, new Date("2026-11-30T18:00:00Z"))).toBe(true);
     expect(riskOf(s).level).toBe("high");

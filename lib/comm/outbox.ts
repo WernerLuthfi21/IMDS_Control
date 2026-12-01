@@ -24,6 +24,7 @@ export function filesFor(c: Campaign, contactId: string): { files: FileRef[]; er
 
 /** "Send right away" (Blast now with that option) and tests ignore the sender's working hours. */
 export const isUrgent = (c: Pick<Campaign, "name" | "values">) => c.values?.__urgent === "1" || c.name.startsWith("Test · ");
+export const isTest = (c: Pick<Campaign, "name">) => c.name.startsWith("Test · ");
 
 /** Builds the jobs of one slot. Runs eligibility now; the worker runs it again right before dispatch. */
 export async function planRun(store: Store, campaignId: string, slot: string, now: Date, campaignValues: Record<string, string> = {}): Promise<PlanResult> {
@@ -58,7 +59,8 @@ export async function planRun(store: Store, campaignId: string, slot: string, no
 }
 
 export type WorkerOptions = { channel?: "email" | "whatsapp";
-  /** Outside the sender's hours: only "send right away" campaigns (and tests) go; the rest wait. */ urgentOnly?: boolean; now: () => Date; leaseMs: number; batch: number; maxAttempts: number; backoffMs: (n: number) => number; campaignValues?: (c: Campaign) => Record<string, string>; fileBytes?: (f: FileRef) => Promise<Uint8Array | null>; emergencyStop?: () => Promise<boolean> };
+  /** Outside the sender's hours: only "send right away" campaigns (and tests) go; the rest wait. */ urgentOnly?: boolean;
+  /** The sender's daily limit is reached: only tests go; everything else waits for tomorrow. */ testsOnly?: boolean; now: () => Date; leaseMs: number; batch: number; maxAttempts: number; backoffMs: (n: number) => number; campaignValues?: (c: Campaign) => Record<string, string>; fileBytes?: (f: FileRef) => Promise<Uint8Array | null>; emergencyStop?: () => Promise<boolean> };
 export type WorkerReport = { claimed: number; accepted: number; skipped: number; failed: number; unknown: number; retried: number; fenced: number; deferred: number };
 
 const TERMINAL = new Set(["accepted", "sent", "delivered", "read", "failed", "skipped", "unknown", "cancelled"]);
@@ -86,6 +88,7 @@ export async function prepareBatch(store: Store, caps: ReturnType<Provider["capa
     }
     const [p] = await store.contacts([j.contactId]);
     if (!p) { await finish({ status: "skipped", reason: "Contact no longer exists." }, "re-check before dispatch"); rep.skipped++; continue; }
+    if (o.testsOnly && !isTest(c)) { await finish({ status: "queued", leaseUntil: new Date(o.now().getTime() + 30 * 60_000).toISOString(), claimToken: undefined, reason: "Today's limit of the WhatsApp sender is reached; it continues tomorrow." }, "deferred: daily limit"); rep.deferred++; continue; }
     if (o.urgentOnly && !isUrgent(c)) { await finish({ status: "queued", leaseUntil: new Date(o.now().getTime() + 10 * 60_000).toISOString(), claimToken: undefined, reason: "Outside the sending hours of the WhatsApp sender." }, "deferred: outside sending hours"); rep.deferred++; continue; }
     if (inQuietHours(o.now(), c.limits)) { await finish({ status: "queued", leaseUntil: new Date(o.now().getTime() + 15 * 60_000).toISOString(), claimToken: undefined, reason: "Quiet hours." }, "deferred: quiet hours"); rep.deferred++; continue; }
     const check = eligible({ contact: p, channel: c.channel, purpose: c.purpose, consents: await store.consents([p.id]), suppressions: await store.suppressions(), limits: { ...c.limits, cooldownHours: 0, dailyCap: Infinity, perContactPerDay: Infinity, costCapUsd: Infinity }, usage: { contactSentAt: [], campaignToday: 0, spentUsd: 0 }, at: o.now() });

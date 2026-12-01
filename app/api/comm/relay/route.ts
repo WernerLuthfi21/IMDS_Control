@@ -7,6 +7,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isOptOut, RELAY_CAPS, relayText, toSendResult, type RelayOutcome } from "@/lib/comm/relay";
 import { findRelay } from "@/lib/comm/relay-store";
+import { chunkOf, confirmSending, jobFiles, markPickedUp, PICKUP_LEASE_MS, RELAY_PROTO, requeueUnconfirmed } from "@/lib/comm/relay-queue";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,14 +55,30 @@ export async function POST(request: NextRequest) {
   try {
     switch (b.action) {
       case "claim": {
-        // Outside the sender's hours (or over its daily limit) only "send right away" campaigns and tests go now.
+        // Protocol 2 (bot 2.4+): one message at a time, files downloaded separately, confirmed right before sending.
+        const proto = Number(b.proto) >= RELAY_PROTO ? RELAY_PROTO : 1, now = new Date();
+        await requeueUnconfirmed(db, now);
         const settings = relay.id ? sanitizeRelaySettings((await db.from("comm_relays").select("settings").eq("id", relay.id).maybeSingle()).data?.settings) : null;
-        const urgentOnly = Boolean(b.capReached) || (settings ? !inSendingHours(settings, new Date()) : false);
-        const limit = urgentOnly ? 10 : Math.max(1, Math.min(5, Number(b.limit) || 1));
-        const ready = await prepareBatch(store, RELAY_CAPS, { ...opts, urgentOnly, batch: limit, fileBytes: (f) => store.fileBytes(f) }, rep);
-        return NextResponse.json({ items: ready.map((p) => ({ jobId: p.job.id, token: p.token, attempt: p.job.attempts, to: p.to, campaign: p.campaign.name,
+        // Outside the sender's hours only "send right away" campaigns and tests go; over the daily limit only tests.
+        const outside = settings ? !inSendingHours(settings, now) : false;
+        const urgentOnly = proto === 1 ? Boolean(b.capReached) || outside : outside, testsOnly = proto === 2 && Boolean(b.capReached);
+        const ready = await prepareBatch(store, RELAY_CAPS, { ...opts, leaseMs: proto === 2 ? PICKUP_LEASE_MS : opts.leaseMs, urgentOnly, testsOnly, batch: 1, fileBytes: proto === 2 ? undefined : (f) => store.fileBytes(f) }, rep);
+        if (proto === 2) await markPickedUp(db, ready.map((p) => ({ id: p.job.id, token: p.token })), now);
+        return NextResponse.json({ proto, items: ready.map((p) => ({ jobId: p.job.id, token: p.token, attempt: p.job.attempts, to: p.to, campaign: p.campaign.name,
           text: relayText(p.request.rendered.body, p.request.rendered.footer, false),
-          files: p.files.map((f) => ({ name: f.name, mime: f.mime, base64: f.bytes ? Buffer.from(f.bytes).toString("base64") : null })) })), report: rep, urgentOnly }, { headers: { "Cache-Control": "no-store" } });
+          files: p.files.map((f) => (proto === 2 ? { name: f.name, mime: f.mime, size: f.size } : { name: f.name, mime: f.mime, base64: f.bytes ? Buffer.from(f.bytes).toString("base64") : null })) })), report: rep, urgentOnly, testsOnly }, { headers: { "Cache-Control": "no-store" } });
+      }
+      case "sending": {
+        // The bot is about to press send: false = cancelled or taken back meanwhile, so it must not send.
+        return NextResponse.json({ ok: await confirmSending(db, String(b.jobId), Number(b.token), new Date()) });
+      }
+      case "file": {
+        const files = await jobFiles(db, String(b.jobId), Number(b.token));
+        const f = files?.[Number(b.index)];
+        if (!f) return NextResponse.json({ error: "This message is no longer waiting, or the file is gone." }, { status: 404 });
+        const bytes = await store.fileBytes(f as never);
+        if (!bytes) return NextResponse.json({ error: `File “${f.name}” could not be read.` }, { status: 404 });
+        return NextResponse.json(chunkOf(bytes, Number(b.offset) || 0), { headers: { "Cache-Control": "no-store" } });
       }
       case "result": {
         const { data: j } = await db.from("comm_jobs").select("id,attempts").eq("id", String(b.jobId)).maybeSingle();

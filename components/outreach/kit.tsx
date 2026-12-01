@@ -32,9 +32,9 @@ export function DropZone({ files, onChange, max = 5, maxMb = 10, hint }: { files
     onChange(next);
   }
   return <div className="ob-drop-wrap">
-    <div className={"ob-drop" + (over ? " over" : "")} role="button" tabIndex={0} aria-describedby={id}
+    <div className={"ob-drop" + (over ? " over" : "")} role="button" tabIndex={0} aria-describedby={id} data-dropzone=""
       onClick={() => input.current?.click()} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.current?.click(); } }}
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}>
+      onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }} onDrop={(e) => { e.preventDefault(); setOver(false); add(e.dataTransfer.files); }}>
       <Upload size={16} aria-hidden="true"/><span><b>Drop files here</b> or click to choose</span>
       <input ref={input} type="file" multiple accept={ACCEPT} hidden aria-label="Attach files" onChange={(e) => { add(e.target.files); e.target.value = ""; }}/>
     </div>

@@ -79,7 +79,7 @@ export function ImportList({ channel, onAdd }: { channel: Channel; onAdd: (list:
       <div className="ob-picker-head"><b>Import a list</b><button type="button" className="btn btn-sm" aria-label="Close" onClick={() => setOpen(false)}><X size={14} aria-hidden="true"/></button></div>
       <p className="ob-hint">Any table works: a supplier list, a contact sheet, an export. Columns are recognised by their title (Nama, Supplier, PIC, No HP / WA, Email, Jabatan…) or by what they hold. A list with only supplier names is fine: the contacts come from the database.</p>
       <div className="ob-import-in">
-        <label className="ob-drop ob-import-file" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void load(e.dataTransfer.files[0]); }}>
+        <label className="ob-drop ob-import-file" data-dropzone="" onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }} onDrop={(e) => { e.preventDefault(); void load(e.dataTransfer.files[0]); }}>
           <input type="file" accept=".xlsx,.csv,.txt,.tsv,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label="Import file" onChange={(e) => void load(e.target.files?.[0])}/>
           <span>{busy ? "Reading…" : <><b>Drop an Excel or CSV file</b> or click to choose</>}</span></label>
         <label className="ob-field ob-grow">Or paste rows (from Excel, an e-mail, one supplier per line…)

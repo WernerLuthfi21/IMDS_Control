@@ -1,3 +1,4 @@
+import { PICKED_UP } from "@/lib/comm/relay-queue";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Store } from "./store";
 import type { Attempt, Campaign, Consent, Contact, FileRef, Job, JobStatus, Run, Suppression, TemplateRevision } from "./types";
@@ -89,9 +90,11 @@ export class SupabaseStore implements Store {
   }
   async attempt(a: Attempt) { const { error } = await this.db.from("comm_attempts").insert({ job_id: a.jobId, n: a.n, claim_token: a.claimToken, started_at: a.startedAt, outcome: a.outcome, detail: a.detail?.slice(0, 500) ?? null }); if (error) throw new Error(error.message); }
   async expireHandedOff(now: string) {
-    const { data } = await this.db.from("comm_jobs").select("id,history").eq("status", "handed_off").lte("lease_until", now).limit(200);
+    const { data } = await this.db.from("comm_jobs").select("id,history,reason").eq("status", "handed_off").lte("lease_until", now).limit(200);
     let n = 0;
     for (const r of (data || []) as Row[]) {
+      if (r.reason === PICKED_UP) continue; // never left the relay: requeued by the relay route instead
+
       const { data: u } = await this.db.from("comm_jobs").update({ status: "unknown", reason: "Worker stopped after hand-off; check the provider before resending.", updated_at: now, history: [...((r.history as Job["history"]) || []), { at: now, status: "unknown", basis: "lease expired after hand-off" }] }).eq("id", r.id).eq("status", "handed_off").select("id");
       n += u?.length || 0;
     }

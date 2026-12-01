@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import os from "node:os";
-const VERSION = "2.3.0";
+const VERSION = "2.4.0";
+const PROTO = 2; // claim → download files → confirm "sending" → send (a lost claim answer goes back to the queue)
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -27,7 +28,7 @@ for (const line of (fs.existsSync(envFile) ? fs.readFileSync(envFile, "utf8") : 
 const E = process.env;
 const cfg = {
   url: (E.IMDS_URL || "https://imds-gcats-control.vercel.app").replace(/\/$/, ""), token: E.RELAY_TOKEN || "",
-  dailyCap: Number(E.DAILY_CAP || 40), minDelay: Number(E.MIN_DELAY_SECONDS || 25), maxDelay: Number(E.MAX_DELAY_SECONDS || 75),
+  dailyCap: Math.min(60, Number(E.DAILY_CAP || 60)), minDelay: Number(E.MIN_DELAY_SECONDS || 25), maxDelay: Number(E.MAX_DELAY_SECONDS || 75),
   hours: (E.WORK_HOURS || "08-17").split("-").map(Number), tz: E.TIMEZONE || "Asia/Jakarta", poll: Number(E.POLL_SECONDS || 60),
 };
 if (!cfg.token || cfg.token.length < 24) { console.error("Set RELAY_TOKEN in tools/wa-relay/.env (same as COMM_WA_RELAY_TOKEN in Vercel, at least 24 characters)."); process.exit(1); }
@@ -71,7 +72,7 @@ const bump = () => { if (state.day !== today()) state = { day: today(), sent: 0 
 
 // ---- web app API ----
 async function api(action, body = {}) {
-  const r = await fetch(cfg.url + "/api/comm/relay", { method: "POST", headers: { Authorization: "Bearer " + cfg.token, "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) });
+  const r = await fetch(cfg.url + "/api/comm/relay", { method: "POST", headers: { Authorization: "Bearer " + cfg.token, "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }), signal: AbortSignal.timeout(90_000) });
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { log("This relay was removed on Follow-up & Campaigns (or the token is wrong). Stopping."); process.exit(3); }
   if (!r.ok) throw new Error(`${action}: ${j.error || "HTTP " + r.status}`);
@@ -195,7 +196,7 @@ async function beat() {
     }
     const s = j.settings;
     if (s && typeof s === "object") {
-      const next = { dailyCap: Number(s.dailyCap) || cfg.dailyCap, minDelay: Number(s.minGapSec) || cfg.minDelay, maxDelay: Number(s.maxGapSec) || cfg.maxDelay };
+      const next = { dailyCap: Math.min(60, Number(s.dailyCap) || cfg.dailyCap), minDelay: Number(s.minGapSec) || cfg.minDelay, maxDelay: Number(s.maxGapSec) || cfg.maxDelay };
       if (next.dailyCap !== cfg.dailyCap || next.minDelay !== cfg.minDelay || next.maxDelay !== cfg.maxDelay) log(`Settings from the web app: ${next.dailyCap}/day, ${next.minDelay}–${next.maxDelay} s apart, hours ${s.hours ? s.hours.from + "–" + s.hours.to : "any time"}.`);
       Object.assign(cfg, next);
     }
@@ -234,21 +235,48 @@ function upgradeStartScript() {
 }
 
 // ---- one message ----
+/** Files of a claimed message, downloaded in chunks (the claim answer carries only their names). */
+async function download(item) {
+  const out = [];
+  for (const [index, f] of (item.files || []).entries()) {
+    if (f.base64) { out.push({ ...f, buf: Buffer.from(f.base64, "base64") }); continue; } // old server answer
+    const parts = []; let offset = 0, size = 0;
+    for (let guard = 0; guard < 40; guard++) {
+      const c = await api("file", { jobId: item.jobId, token: item.token, index, offset });
+      parts.push(Buffer.from(c.base64 || "", "base64")); size = c.size;
+      if (c.next == null) break; offset = c.next;
+    }
+    const buf = Buffer.concat(parts);
+    if (buf.length !== size) throw new Error(`file “${f.name}” incomplete (${buf.length}/${size} bytes)`);
+    out.push({ ...f, buf });
+  }
+  return out;
+}
+const isImage = (f) => /^image\/(jpeg|png|webp)$/i.test(f.mime || "");
+
 async function sendOne(item) {
   const jid = item.to + "@s.whatsapp.net";
   let started = false;
   try {
     if (!connected) return await api("result", { jobId: item.jobId, token: item.token, outcome: "failed_before_send", detail: "Relay not connected" });
+    const files = await download(item);
     const [hit] = await sock.onWhatsApp(jid);
     if (!hit?.exists) { await api("result", { jobId: item.jobId, token: item.token, outcome: "not_on_whatsapp", detail: "Number has no WhatsApp" }); log("Not on WhatsApp:", mask(item.to)); return; }
+    // Last check with the web app: cancelled meanwhile → nothing is sent.
+    if (item.proto >= 2) { const ok = await api("sending", { jobId: item.jobId, token: item.token }); if (!ok.ok) { log("Cancelled in the web app — not sent:", mask(item.to)); return; } }
     await sock.sendPresenceUpdate?.("composing", hit.jid || jid);
     await sleep(DRY ? 10 : 1500 + Math.random() * 2500);
     started = true; // from here the message may have left the phone
     const sent = await sock.sendMessage(hit.jid || jid, { text: item.text });
-    for (const f of item.files || []) if (f.base64) await sock.sendMessage(hit.jid || jid, { document: Buffer.from(f.base64, "base64"), mimetype: f.mime, fileName: f.name });
+    // Photos go as photos (shown in the chat), other files as documents.
+    for (const f of files) {
+      await sleep(DRY ? 10 : 800 + Math.random() * 1200);
+      if (isImage(f)) await sock.sendMessage(hit.jid || jid, { image: f.buf, mimetype: f.mime });
+      else await sock.sendMessage(hit.jid || jid, { document: f.buf, mimetype: f.mime, fileName: f.name });
+    }
     bump();
     await api("result", { jobId: item.jobId, token: item.token, outcome: "sent", messageId: sent?.key?.id });
-    log(`Sent ${state.sent}/${cfg.dailyCap} → ${mask(item.to)} (${item.campaign})`);
+    log(`Sent ${state.sent}/${cfg.dailyCap} → ${mask(item.to)} (${item.campaign})${files.length ? ` + ${files.length} file(s)` : ""}`);
   } catch (e) {
     // Before the send call nothing left the phone (safe to retry); after it the message may have gone out.
     await api("result", { jobId: item.jobId, token: item.token, outcome: started ? "unknown" : "failed_before_send", detail: String(e?.message || e).slice(0, 200) }).catch(() => {});
@@ -268,12 +296,12 @@ async function loop() {
     if (connected) {
       try {
         // Over the daily limit only tests may go; outside the sending hours the server hands over only urgent messages.
-        const { items = [], stopped, urgentOnly } = await api("claim", { limit: 1, capReached: state.sent >= cfg.dailyCap });
+        const { items = [], stopped, urgentOnly, proto } = await api("claim", { limit: 1, proto: PROTO, capReached: state.sent >= cfg.dailyCap });
         if (stopped) log("Emergency stop is on in the web app.");
         if (items.length) log(`Sending ${items.length} message(s)…`);
-        else if (Date.now() - lastIdle > 5 * 60_000) { lastIdle = Date.now(); log(`Waiting for messages · nothing queued${urgentOnly ? " (outside the sending hours: only “right away” sends and tests go now)" : ""} · sent today ${state.sent}/${cfg.dailyCap}${noise ? ` · ${noise} harmless decrypt notice(s) hidden` : ""}`); }
-        for (const it of items) { await sendOne(it); worked = true; await sleep(DRY ? 50 : (cfg.minDelay + Math.random() * (cfg.maxDelay - cfg.minDelay)) * 1000); }
-      } catch (e) { log("claim:", e.message); }
+        else if (Date.now() - lastIdle > 5 * 60_000) { lastIdle = Date.now(); log(`Waiting for messages · nothing queued${state.sent >= cfg.dailyCap ? " (today's limit reached: only tests go now)" : urgentOnly ? " (outside the sending hours: only “right away” sends and tests go now)" : ""} · sent today ${state.sent}/${cfg.dailyCap}${noise ? ` · ${noise} harmless decrypt notice(s) hidden` : ""}`); }
+        for (const it of items) { await sendOne({ ...it, proto: proto || 1 }); worked = true; await sleep(DRY ? 50 : (cfg.minDelay + Math.random() * (cfg.maxDelay - cfg.minDelay)) * 1000); }
+      } catch (e) { log(/HTTP 5\d\d|timeout|aborted|fetch failed/i.test(e.message) ? `The web app did not answer in time (${e.message.replace(/^claim: /, "")}); trying again — nothing is lost, a message picked up but not sent goes back to the queue.` : e.message); await sleep(15_000); }
     }
     if (ONCE && !worked) process.exit(0);
     if (!worked) await sleep((connected ? 10 : 3) * 1000);
