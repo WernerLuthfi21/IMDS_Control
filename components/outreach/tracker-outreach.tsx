@@ -14,6 +14,7 @@ import { AutoSend, Automations } from "./auto-send";
 import { TrackerAutomations } from "./tracker-automations";
 import { TrackerRules } from "./tracker-rules";
 import { useOutreachTemplates } from "./kit";
+import { teamOf } from "@/lib/followup/team";
 import { useComm, WaSender } from "./senders";
 import { TemplateStudio, type Item } from "./template-studio";
 import type { Mode, Section } from "./outreach-hub";
@@ -62,7 +63,7 @@ export function TrackerOutreach({ section, mode, props }: { section: Section; mo
   if (section === "who") return <TrackerQueues parts={props.parts} models={props.models} due={props.due} fixture={props.fixture} compose={props.compose} modelScope={props.modelScope}/>;
   if (section === "email" && mode === "manual") return <TrackerComposer parts={props.parts} models={props.models} due={props.due} config={cfg} dir={t.dir} files={t.files} account={t.account} fixture={props.fixture} supplierPdf={props.supplierPdf} reviewHref={props.compose} modelScope={props.modelScope} initialSupplier={props.initialSupplier}/>;
   if (section === "email") return <TrackerAutomations config={cfg} canEdit={t.canEdit} save={t.save} fixture={props.fixture} files={t.files} setFiles={t.setFiles} models={props.models}/>;
-  if (section === "whatsapp" && mode === "manual") return <TrackerWhatsApp parts={props.parts} models={props.models} dir={t.dir} fixture={props.fixture}/>;
+  if (section === "whatsapp" && mode === "manual") return <TrackerWhatsApp parts={props.parts} models={props.models} dir={t.dir} fixture={props.fixture} team={teamOf(cfg)}/>;
   if (section === "whatsapp") return <TrackerWaAuto props={props} dir={t.dir}/>;
   // Templates: Tracker e-mail templates (followup_config, used by Compose and the scheduled e-mails) + Tracker WhatsApp.
   const items: Item[] = [...cfg.templates.map((x) => ({ id: "fc:" + x.id, channel: "email" as const, name: x.name, subject: x.subject, body: x.body, group: KIND_LABEL[x.kind], builtIn: DEFAULT_CONFIG.templates.some((d) => d.id === x.id) })),
@@ -76,16 +77,16 @@ export function TrackerOutreach({ section, mode, props }: { section: Section; mo
   const studio = <TemplateStudio items={items} save={saveAll} canEdit={t.canEdit} newId={(c) => (c === "email" ? "fc:t-" : "tracker-wa-") + Math.random().toString(36).slice(2, 9)}
     fields={(c) => c === "email" ? FC_PLACEHOLDERS.map((p) => { const k = p.slice(1, -1); return { key: k, label: k, sample: FC_SAMPLE[k] || k }; }) : PLACEHOLDERS.tracker}
     defaults={(id) => { const d = DEFAULT_CONFIG.templates.find((x) => "fc:" + x.id === id); if (d) return { id, channel: "email", name: d.name, subject: d.subject, body: d.body }; const w = DEFAULT_TEMPLATES.find((x) => x.id === id); return w && { ...w }; }}/>;
-  return <TrackerTemplates studio={studio} config={cfg} canEdit={t.canEdit} save={t.save}/>;
+  return <TrackerTemplates studio={studio} config={cfg} canEdit={t.canEdit} save={t.save} allowed={t.account.senders?.map((s) => (s.email || "").toLowerCase()).filter(Boolean)}/>;
 }
 
 /** Templates · Recipients & files · Signature & layout — like the Tracker's "Templates & rules". */
-function TrackerTemplates({ studio, config, canEdit, save }: { studio: React.ReactNode; config: FollowupConfig; canEdit: boolean; save: (c: FollowupConfig) => Promise<void> }) {
+function TrackerTemplates({ studio, config, canEdit, save, allowed }: { studio: React.ReactNode; config: FollowupConfig; canEdit: boolean; save: (c: FollowupConfig) => Promise<void>; allowed?: string[] }) {
   const [part, setPart] = useState<"templates" | "recipients" | "signature">("templates");
   return <div className="ob-tpl-wrap">
     <div className="ob-seg" role="radiogroup" aria-label="Templates and rules">{([["templates", "Edit templates"], ["recipients", "Recipients & files"], ["signature", "Signature & layout"]] as const).map(([k, l]) =>
       <button key={k} type="button" role="radio" aria-checked={part === k} className={part === k ? "on" : ""} onClick={() => setPart(k)}>{l}</button>)}</div>
-    {part === "templates" ? studio : <TrackerRules key={part} part={part} config={config} canEdit={canEdit} save={save}/>}
+    {part === "templates" ? studio : <TrackerRules key={part} part={part} config={config} canEdit={canEdit} save={save} allowed={allowed}/>}
   </div>;
 }
 

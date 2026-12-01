@@ -4,25 +4,30 @@
 // full name and own footer per sender, font. Same settings record (followup_config) as the Tracker.
 import { useState } from "react";
 import { DEFAULT_CONFIG, FONT_FAMILIES, type FollowupConfig } from "@/lib/followup/center";
-import { TEAM } from "@/lib/followup/render";
+import { teamOf } from "@/lib/followup/team";
 import { NoteLine, type Note } from "./kit";
 
 const EMAIL = /^[^@\s;,<>]+@[^@\s;,<>]+\.[^@\s;,<>]+$/;
 const lines = (r: Record<string, string>) => Object.entries(r).map(([k, v]) => `${k} = ${v}`).join("\n");
 const parse = (t: string) => Object.fromEntries(t.split("\n").map((l) => l.split("=")).filter((p) => p.length >= 2 && p[0].trim() && p.slice(1).join("=").trim()).map((p) => [p[0].trim(), p.slice(1).join("=").trim()]));
 
-export function TrackerRules({ part, config, canEdit, save }: { part: "recipients" | "signature"; config: FollowupConfig; canEdit: boolean; save: (c: FollowupConfig) => Promise<void> }) {
+export function TrackerRules({ part, config, canEdit, save, allowed }: { part: "recipients" | "signature"; config: FollowupConfig; canEdit: boolean; save: (c: FollowupConfig) => Promise<void>; allowed?: string[] }) {
   const [c, setC] = useState(config), [busy, setBusy] = useState(false), [note, setNote] = useState<Note>(null);
   const [cc, setCc] = useState(config.requiredCc.join("; ")), [names, setNames] = useState(lines(config.senderNames));
-  const senders = [...new Set([...Object.keys(TEAM), ...Object.keys(config.senderNames), ...Object.keys(config.senderFooters)])];
+  const [team, setTeam] = useState<{ name: string; email: string }[]>(() => Object.entries(teamOf(config)).map(([name, email]) => ({ name, email })));
+  const senders = [...new Set([...team.map((x) => x.name).filter(Boolean), ...Object.keys(config.senderNames), ...Object.keys(config.senderFooters)])];
   const [who, setWho] = useState(senders[0] || ""), [newWho, setNewWho] = useState("");
   const patch = (p: Partial<FollowupConfig>) => { setC((x) => ({ ...x, ...p })); setNote(null); };
   const sender = newWho.trim() || who;
   async function store() {
     const bad = cc.split(/[;,\s]+/).filter(Boolean).filter((x) => !EMAIL.test(x));
     if (bad.length) { setNote({ k: "err", t: "Not an e-mail address: " + bad.join(", ") }); return; }
+    const rows = team.filter((x) => x.name.trim() || x.email.trim());
+    const badTeam = rows.filter((x) => !x.name.trim() || !EMAIL.test(x.email.trim()));
+    if (badTeam.length) { setNote({ k: "err", t: "Each sender needs a short name and a valid e-mail: " + badTeam.map((x) => x.name || x.email || "(empty)").join(", ") }); return; }
+    if (!rows.length) { setNote({ k: "err", t: "Keep at least one sender." }); return; }
     setBusy(true);
-    try { await save({ ...c, requiredCc: cc.split(/[;,\s]+/).filter((x) => EMAIL.test(x)), senderNames: parse(names) }); setNote({ k: "ok", t: "Saved for everyone." }); }
+    try { await save({ ...c, team: Object.fromEntries(rows.map((x) => [x.name.trim(), x.email.trim()])), requiredCc: cc.split(/[;,\s]+/).filter((x) => EMAIL.test(x)), senderNames: parse(names) }); setNote({ k: "ok", t: "Saved for everyone." }); }
     catch (e) { setNote({ k: "err", t: (e as Error).message }); } finally { setBusy(false); }
   }
   return <section className="ob-rules" aria-label={part === "recipients" ? "Recipients & files" : "Signature & layout"}>
@@ -37,6 +42,17 @@ export function TrackerRules({ part, config, canEdit, save }: { part: "recipient
           <label><input type="checkbox" disabled={!canEdit} checked={c.attachments.xlsx} onChange={(e) => patch({ attachments: { ...c.attachments, xlsx: e.target.checked } })}/> Excel list (supplier fills the plan date)</label></div>
         <p className="ob-hint">Standard files (e.g. IMDS Supplier Check Form) are managed in Email → Automate → Standard files.</p></div>
     </div> : <div className="ob-rules-grid">
+      <div className="ob-box ob-full-row"><h3>Senders (TMMIN team)</h3>
+        <p className="ob-hint">Who can send and sign Tracker e-mails. Everyone here is on CC of every supplier e-mail. Changes apply to Compose, Automate and WhatsApp after Save.</p>
+        <table className="ob-table ob-team" aria-label="Senders"><thead><tr><th>Short name</th><th>E-mail</th><th>Sends from this mailbox?</th><th/></tr></thead><tbody>
+          {team.map((x, i) => { const ok = !allowed || allowed.includes(x.email.trim().toLowerCase()); return <tr key={i}>
+            <td><input className="field" aria-label={"Short name " + (i + 1)} value={x.name} readOnly={!canEdit} placeholder="e.g. Aiko" onChange={(e) => setTeam(team.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))}/></td>
+            <td><input className="field" aria-label={"E-mail " + (i + 1)} value={x.email} readOnly={!canEdit} placeholder="name@toyota.co.id" inputMode="email" onChange={(e) => setTeam(team.map((y, j) => (j === i ? { ...y, email: e.target.value } : y)))}/></td>
+            <td><small className={ok ? "ob-ok" : "ob-warn"}>{!x.email ? "—" : ok ? "Yes" : "Not yet — the flow’s mailbox sends; add it to FOLLOWUP_SENDERS in Vercel"}</small></td>
+            <td>{canEdit && <button type="button" className="btn btn-sm ob-danger" aria-label={"Remove " + (x.name || "sender")} onClick={() => setTeam(team.filter((_, j) => j !== i))}>Remove</button>}</td></tr>; })}
+        </tbody></table>
+        {canEdit && <button type="button" className="btn btn-sm" onClick={() => setTeam([...team, { name: "", email: "" }])}>+ Add sender</button>}
+      </div>
       <div className="ob-box"><h3>Signature (added under every e-mail)</h3>
         <textarea className="textarea-field ob-mono" rows={7} value={c.signature} readOnly={!canEdit} onChange={(e) => patch({ signature: e.target.value })}/>
         <p className="ob-hint">Not added twice: a template that already ends with “Best regards” keeps its own. <code>{"{sendername}"}</code> = full name below.</p></div>

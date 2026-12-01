@@ -1,3 +1,4 @@
+import { moveEmail } from "./team";
 // Automatic follow-ups ("automations"), stored in followup_config.automations. Each automation has its own e-mail
 // type, frequency (weekly, every 2 weeks, monthly), days, hour (WIB), recipients, files and a reminder to the TMMIN
 // PIC before it sends. Vercel calls /api/cron/followups once in every hour of the day (24 daily jobs, Hobby plan);
@@ -80,7 +81,7 @@ export function sanitizeAutomation(v: unknown, fallbackId = "a1"): Automation {
     notify: {
       enabled: n.enabled !== false,
       leadHours: Number.isFinite(lead) && lead >= 1 && lead <= 72 ? lead : 24,
-      to: [...new Set((Array.isArray(n.to) ? n.to : String(n.to ?? "").split(/[;,\s]+/)).map((x) => String(x).trim()).filter((x) => emailRe.test(x)))].slice(0, 10)
+      to: [...new Set((Array.isArray(n.to) ? n.to : String(n.to ?? "").split(/[;,\s]+/)).map((x) => moveEmail(String(x))).filter((x) => emailRe.test(x)))].slice(0, 10)
     },
     skip: /^\d{4}-\d{2}-\d{2}@\d{2}$/.test(String(o.skip ?? "")) ? String(o.skip) : ""
   };

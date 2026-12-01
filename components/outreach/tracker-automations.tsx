@@ -27,6 +27,9 @@ export function TrackerAutomations({ config, canEdit, save, fixture, files, setF
 }) {
   const [info, setInfo] = useState<Info | null>(null), [draft, setDraft] = useState<Automation | null>(null);
   const [plan, setPlan] = useState<{ title: string; r: RunResult; i: number; a: Automation } | null>(null), [busy, setBusy] = useState(""), [note, setNote] = useState<Note>(null), [drop, setDrop] = useState<File[]>([]);
+  // Test: where it goes (remembered on this PC) and which supplier's e-mail is used.
+  const [testTo, setTestTo] = useState(() => { try { return localStorage.getItem("imds-trk-test-to") || ""; } catch { return ""; } }), [testSup, setTestSup] = useState("");
+  useEffect(() => { try { localStorage.setItem("imds-trk-test-to", testTo); } catch { /* private mode */ } }, [testTo]);
   const load = useCallback(async () => {
     if (fixture) { setInfo({ automations: config.automations.map((a) => ({ ...a, describe: `Every ${a.days.map((d) => DAYS.find((x) => x[0] === d)?.[1]).join(", ")} · ${String(a.hour).padStart(2, "0")}:00 WIB`, next: [] })), templates: config.templates, team: [{ name: "Fixture", email: "fixture@example.invalid" }], library: files, ready: { cron: false, serviceKey: false, flow: false }, runs: [], canRun: true }); return; }
     try { const r = await fetch("/api/imds-master/followups/schedule", { cache: "no-store" }); const j = await r.json(); if (!r.ok) throw new Error(j.error || "HTTP " + r.status); setInfo(j); }
@@ -110,10 +113,23 @@ export function TrackerAutomations({ config, canEdit, save, fixture, files, setF
         <label className="ob-field">How long before<select className="select-field" value={draft.notify.leadHours} onChange={(e) => patch({ notify: { ...draft.notify, leadHours: Number(e.target.value) } })}>{LEADS.map((h) => <option key={h} value={h}>{h < 24 ? `${h} hour${h > 1 ? "s" : ""}` : `${h / 24} day${h > 24 ? "s" : ""}`} before</option>)}</select></label>
         <label className="ob-field">Reminder to (separate with ;)<input className="field" value={draft.notify.to.join("; ")} placeholder={(team.find((t) => t.name === draft.sender)?.email || "") + " (the sender)"} onChange={(e) => patch({ notify: { ...draft.notify, to: e.target.value.split(/[;,\s]+/).map((x) => x.trim()).filter(Boolean) } })}/></label>
       </div>
+      <div className="ob-mh"><i>7</i>Test before switching on</div>
+      <div className="ob-grid">
+        <label className="ob-field">Send the test to (separate with ;)<input className="field" inputMode="email" value={testTo} placeholder="your own e-mail — or any address" onChange={(e) => setTestTo(e.target.value)}/>
+          <small className="ob-hint">Empty = your own account e-mail. Up to 5 addresses. The supplier never receives a test.</small></label>
+        <label className="ob-field">With the e-mail of<select className="select-field" value={testSup} onChange={(e) => setTestSup(e.target.value)}>
+          <option value="">The first supplier of this run</option>
+          {(plan?.r.planned || []).filter((p) => !p.skip).map((p) => <option key={p.supplier} value={p.supplier}>{p.supplier} · {p.parts} part(s)</option>)}</select>
+          <small className="ob-hint">{plan ? "From the preview below." : "Press “Preview this run” to choose a supplier."}</small></label>
+      </div>
       <div className="ob-bar">
         <button type="button" className="ob-btn ob-btn-now" disabled={!!busy || !draft.days.length || !canEdit} onClick={() => void act("save", async () => { const d = { ...draft, notify: { ...draft.notify, to: draft.notify.to.filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)) } }; await mutate((l) => { const i = l.findIndex((x) => x.id === d.id); if (i >= 0) l[i] = d; else l.push(d); return l; }, d.enabled ? `Saved and switched on — ${d.name}` : `Saved (switched off) — ${d.name}`); setDraft(null); })}>{busy === "save" ? "Saving…" : "Save"}</button>
         <button type="button" className="btn" disabled={!!busy} onClick={() => void preview(draft)}>{busy === "preview" ? "Building preview…" : "Preview this run"}</button>
-        <button type="button" className="ob-btn ob-btn-test" disabled={!!busy} onClick={() => void act("test", async () => { const j = await post({ action: "sample-to-me", automation: draft }); setNote({ k: j.ok ? "ok" : "err", t: j.ok ? `Test sent to ${j.to}: the e-mail of ${j.supplier} with its real files. ${j.note || ""}` : j.error }); })}>{busy === "test" ? "Sending test…" : "Send test to me"}</button>
+        <button type="button" className="ob-btn ob-btn-test" disabled={!!busy} onClick={() => void act("test", async () => {
+          const to = testTo.split(/[;,\s]+/).filter(Boolean);
+          const j = await post({ action: "sample-to-me", automation: draft, to, supplier: testSup || undefined });
+          setNote({ k: j.ok ? "ok" : "err", t: j.ok ? `Test e-mail of ${j.supplier} sent to ${j.to} (from ${j.from}) with ${j.attachments?.length ? j.attachments.join(", ") : "no files"}. ${j.note || ""}` : j.error });
+        })}>{busy === "test" ? "Sending test…" : "Send test"}</button>
         <button type="button" className="btn" disabled={!!busy || !draft.notify.enabled} onClick={() => void act("notice", async () => { const n = await post({ action: "notice-test", automation: draft }); setNote({ k: "ok", t: "Reminder handed off to " + n.to.join(", ") + "." }); })}>Send the reminder now (test)</button>
         <button type="button" className="btn btn-sm ob-push" onClick={() => setDraft(null)}>Close</button>
       </div>
@@ -179,7 +195,8 @@ export function TrackerAutomations({ config, canEdit, save, fixture, files, setF
     <section className="ob-history" aria-label="History"><h3>History</h3>
       <div className="table-scroll ob-table"><table className="register-table"><thead><tr><th scope="col">When</th><th scope="col">Automation</th><th scope="col">What</th><th scope="col">Handed off</th><th scope="col">Failed</th><th scope="col">Skipped</th><th scope="col">Note</th></tr></thead>
         <tbody>{(info?.runs || []).map((r, i) => <tr key={i}><td>{when(String(r.at))}</td><td>{String(r.name || r.automation || "—")}</td><td>{r.kind === "notice" ? `${r.test ? "Test reminder" : "Reminder"} → ${((r.to as string[]) || []).join(", ")}` : r.manual ? "Send now" : "Scheduled run"}</td>
-          <td>{r.kind === "notice" ? (r.ok ? "✓" : "—") : Number(r.sent || 0)}</td><td>{Number(r.failed || 0) ? <b className="ob-warn">{String(r.failed)}</b> : 0}</td><td>{Number(r.skipped || 0)}</td><td>{String(r.error || r.note || "")}</td></tr>)}
+          <td>{r.kind === "notice" ? (r.ok ? "✓" : "—") : Number(r.sent || 0)}</td><td>{Number(r.failed || 0) ? <b className="ob-warn">{String(r.failed)}</b> : 0}</td><td>{Number(r.skipped || 0)}</td><td>{String(r.error || r.note || "")}{Number(r.failed || 0) > 0 && Array.isArray(r.suppliers) && <details className="ob-fails"><summary>Why it failed</summary><ul>
+            {(r.suppliers as { s: string; st: string; e: string | null }[]).filter((x) => x.st === "FAILED" || (x.e && x.st !== "SENT" && x.st !== "SKIPPED")).slice(0, 30).map((x) => <li key={x.s}><b>{x.s}</b>: {x.e || "no reason given"}</li>)}</ul></details>}</td></tr>)}
           {!info?.runs?.length && <tr><td colSpan={7}>Nothing has run yet.</td></tr>}</tbody></table></div>
     </section>
   </div>;

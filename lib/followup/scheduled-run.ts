@@ -9,10 +9,10 @@ import { DEFAULT_CONFIG, mergeCc, sanitizeConfig, type FollowupConfig, type Temp
 import { resolveContacts, type Directory } from "./directory";
 import { buildSupplierEmailPayload, parseSenders, pickSender, type Attachment } from "./payload";
 import { gapHoursFromEnv, recentlySent } from "./guard";
-import { classifyStatus, modelKey, renderSupplierEmail, TEAM, type Bucket, type DueDates, type RenderPart } from "./render";
+import { classifyStatus, modelKey, renderSupplierEmail, teamOf, type Bucket, type DueDates, type RenderPart } from "./render";
 import { describe, KIND_NAMES, wibSlot, type Automation } from "./schedule";
 import { EXEC_SUMMARY_MAX_AGE_H, EXEC_SUMMARY_NAME, execSummary, pickLibrary, sanitizeLibrary, type Library } from "./library";
-import { buildSupplierReportPdf } from "@/lib/imds-master/report-pdf";
+import { supplierPdf, supplierPdfName } from "./supplier-pdf";
 import { buildUnsubmittedXlsx, type XlsxPart } from "@/lib/imds-master/report-xlsx";
 
 type Db = SupabaseClient;
@@ -25,14 +25,15 @@ export type PlannedEmail = {
 };
 export type RunResult = { automationId: string; name: string; slot: string; dryRun: boolean; planned: PlannedEmail[]; sent: number; failed: number; skipped: number; from: string; note?: string };
 
-const COLS = "id,company_name,vendor_code,project,part_no,part_name,imds_status,imds_id_version,md_id_version,md_status_update_date,submission_plan,supplier_promise_date,comment,main_pic_email";
+export const MASTER_COLS = "id,company_name,vendor_code,project,part_no,part_name,imds_status,imds_id_version,md_id_version,md_status_update_date,submission_plan,supplier_promise_date,comment,main_pic_email";
+const COLS = MASTER_COLS;
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 async function setting<T>(db: Db, key: string): Promise<T | null> {
   const { data } = await db.from("imds_tracker_settings").select("value").eq("key", key).maybeSingle();
   return (data?.value as T) ?? null;
 }
-async function allMasterRows(db: Db): Promise<MasterRow[]> {
+export async function allMasterRows(db: Db): Promise<MasterRow[]> {
   const out: MasterRow[] = [];
   for (let from = 0; from < 60000; from += 1000) {
     const { data, error } = await db.from("imds_master_parts").select(COLS).order("id").range(from, from + 999);
@@ -80,6 +81,7 @@ export type BuildOptions = { now: Date };
 /** All e-mails of one run, with recipients and text; `files()` builds that e-mail's attachments on demand. Nothing is sent here. */
 export async function buildEmails(ctx: Context, a: Automation, o: BuildOptions) {
   const { cfg, dir, due, lib, rows } = ctx, today = wibSlot(o.now).date;
+  const TEAM = teamOf(cfg);
   const senderShort = a.sender && TEAM[a.sender] ? a.sender : Object.keys(TEAM)[0];
   const senderEmail = TEAM[senderShort];
   const template = templateFor(cfg, a), groups = groupParts(a, rows, today);
@@ -115,11 +117,12 @@ export async function buildEmails(ctx: Context, a: Automation, o: BuildOptions) 
     const cc = mergeCc({ to: c.to, cc: [...team, ...roleCc], required: cfg.requiredCc, senderEmail });
     const mail = renderSupplierEmail({ template, config: cfg, kind: a.kind, supplier: g.name, code: g.code, parts: g.parts, due, sender: senderShort, now: o.now });
     const stem = `IMDS_Outstanding_${g.code || "SUPPLIER"}_${o.now.toISOString().slice(0, 10)}`;
-    const names = [a.attachments.pdf ? stem + ".pdf" : "", a.attachments.xlsx ? stem + ".xlsx" : "", ...libNames].filter(Boolean);
+    const names = [a.attachments.pdf ? supplierPdfName(g.name) : "", a.attachments.xlsx ? stem + ".xlsx" : "", ...libNames].filter(Boolean);
     const files = async () => {
       const att: Attachment[] = [];
       const parts = g.rows.map((p) => ({ ...p, submission_plan: p.supplier_promise_date || p.submission_plan }));
-      if (a.attachments.pdf) att.push({ name: stem + ".pdf", contentType: "application/pdf", contentBytes: buildSupplierReportPdf(g.name, g.code, parts).toString("base64") });
+      // Same PDF as the Tracker's "Supplier PDF" button, for exactly this supplier.
+      if (a.attachments.pdf) { const pdf = await supplierPdf(g.name, g.code, ctx.rows, ctx.due, o.now, parts); att.push({ name: pdf.name, contentType: "application/pdf", contentBytes: pdf.bytes.toString("base64") }); }
       if (a.attachments.xlsx) att.push({ name: stem + ".xlsx", contentType: XLSX_TYPE, contentBytes: (await buildUnsubmittedXlsx(g.name, g.code, parts)).toString("base64") });
       att.push(...libFiles);
       return att;

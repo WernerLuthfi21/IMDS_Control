@@ -1,6 +1,7 @@
 "use client";
 // Judgement scope: open G-CATS records waiting for the supplier. Pick them once in "Who needs follow-up"; Email and
 // WhatsApp (Manual or Automate) then use that selection, the supplier PIC e-mail and the Directory WhatsApp number.
+import { CopyParts } from "@/components/tracker/tracker-queues";
 import { useEffect, useState } from "react";
 import { AutomationPanel } from "@/components/automation-panel";
 import { findEntry, type Directory } from "@/lib/followup/directory";
@@ -77,6 +78,7 @@ function JudgementWho({ cands, error, nameOf, phoneOf, hasEmail, picked, setPick
       <span className="ob-count" aria-label="Selected">{picked.length} selected</span>
       <button type="button" className="ob-btn ob-btn-manual" disabled={!picked.length} onClick={() => go("email")}>E-mail them</button>
       <button type="button" className="ob-btn ob-btn-wa" disabled={!picked.length} onClick={() => go("whatsapp")}>WhatsApp them</button>
+      <CopyParts parts={(picked.length ? shown.filter((c) => picked.includes(c.id)) : shown).map((c) => String(c.delivery_part_no || ""))} label={picked.length ? "Copy the selected part numbers" : "Copy the part numbers shown"} text={picked.length ? `Copy ${picked.length} part no.` : "Copy part numbers"}/>
     </div>
     <div className="table-scroll ob-table"><table className="register-table"><thead><tr>
       <th scope="col"><input type="checkbox" aria-label="Select all shown" checked={all} onChange={() => setPicked(all ? picked.filter((id) => !open.some((c) => c.id === id)) : [...new Set([...picked, ...open.map((c) => c.id)])])}/></th>

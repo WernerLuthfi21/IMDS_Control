@@ -2201,3 +2201,17 @@ a[aria-disabled=true]{opacity:.45;pointer-events:none}
 .ob-co-info dt{color:var(--muted)}.ob-co-info dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
 .ob-co .ob-people{border:0;border-radius:0;max-height:none}
 @media(max-width:560px){.ob-co-info div{grid-template-columns:1fr}.ob-cos{max-height:none}.ob-picker-head{flex-wrap:wrap}}
+/* Tidier wide screens: content keeps a readable width, single inputs do not stretch across the page. */
+.ob{max-width:1440px}
+.ob .ob-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px 18px}
+.ob .ob-grid>.ob-field>.field,.ob .ob-grid>.ob-field>.select-field,.ob .ob-grid>label>.field,.ob .ob-grid>label>.select-field{max-width:520px}
+.ob-full-row{grid-column:1/-1}
+.ob-team{width:100%;max-width:900px}
+.ob-team td{padding:4px 6px;vertical-align:middle}
+.ob-team .field{width:100%;min-height:34px}
+.ob-fails summary{cursor:pointer;color:var(--accent);font-weight:600}
+.ob-fails ul{margin:4px 0 0;padding-left:16px;font-size:var(--text-xs)}
+.trk-actions-cell{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.trk-copy{white-space:nowrap}
+.trk-copy-row{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:var(--text-sm);color:var(--muted)}
+.trk-copy-all{margin:8px 0 0}

@@ -2,6 +2,7 @@
 // No I/O so everything here is unit-tested. Rendering happens in the browser (it knows model deadlines and the Directory);
 // the server only enforces the CC rules, builds attachments and sends.
 import { emailsOf } from "./recipients";
+import { cleanTeam, moveEmail, TEAM } from "./team";
 import { sanitizeAutomations, type Automation } from "./schedule";
 
 export const KINDS = ["request", "followup", "recap"] as const;
@@ -23,6 +24,8 @@ export type FollowupConfig = {
   attachments: { pdf: boolean; xlsx: boolean };
   /** Sign-off added under every e-mail (Power Automate sends have no Outlook signature). {sender} = chosen sender. */
   signature: string;
+  /** The TMMIN team: short name → mailbox. Each can be the sender; all are on CC of every supplier e-mail. */
+  team: Record<string, string>;
   /** Full name per sender shown in the sign-off ({sendername}), e.g. Werner → Abdullah Luthfi Werner. */
   senderNames: Record<string, string>;
   /** Footer per sender (short name → its own sign-off). When set it replaces `signature` for that sender. */
@@ -125,6 +128,7 @@ export const DEFAULT_CONFIG: FollowupConfig = {
   fallbackMid: true,
   attachments: { pdf: true, xlsx: true },
   signature: DEFAULT_SIGNATURE,
+  team: { ...TEAM },
   senderNames: DEFAULT_SENDER_NAMES,
   senderFooters: {},
   font: DEFAULT_FONT,
@@ -167,7 +171,8 @@ export function sanitizeConfig(input: unknown): FollowupConfig {
   const required = Array.isArray(src.requiredCc) ? src.requiredCc.join(";") : src.requiredCc === undefined ? DEFAULT_REQUIRED_CC.join(";") : String(src.requiredCc ?? "");
   return {
     templates, defaults,
-    requiredCc: [...new Set(emailsOf(required))].slice(0, 30),
+    requiredCc: [...new Set(emailsOf(required).map(moveEmail))].slice(0, 30),
+    team: cleanTeam(src.team),
     ccRoles: { mid: roles.mid === true, top: roles.top === true, dir: roles.dir === true, buyer: roles.buyer === true },
     fallbackMid: src.fallbackMid !== false,
     attachments: { pdf: att.pdf !== false, xlsx: att.xlsx !== false },

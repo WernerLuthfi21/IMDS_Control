@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { teamOf } from "@/lib/followup/team";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isDue, noticeFor, wibSlot } from "@/lib/followup/schedule";
 import { loadContext, runAutomation } from "@/lib/followup/scheduled-run";
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
       const runAt = noticeFor(a, now);
       if (runAt && await claim(db, `notice:${a.id}@${wibSlot(runAt).key}`)) {
         const preview = await runAutomation(db, a, { now: runAt, dryRun: true, actorId: null, slot: wibSlot(runAt).key }, ctx);
-        const n = await sendNotice(a, preview, runAt);
+        const n = await sendNotice(a, preview, runAt, undefined, teamOf(ctx.cfg));
         await db.from("audit_events").insert({ actor_id: null, action: "IMDS_FOLLOWUP_SCHEDULE_NOTICE", entity_type: "imds_tracker_schedule", metadata: { automation: a.id, name: a.name, runSlot: wibSlot(runAt).key, to: n.to, ok: n.ok, error: n.error || null, emails: preview.planned.filter((p) => !p.skip).length } });
         done.push({ automation: a.id, notice: n.ok });
       }
