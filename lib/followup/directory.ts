@@ -23,6 +23,34 @@ export const STRATA = {
   dir: ["vp", "pd"]
 } as const;
 
+/** Company details kept from the supplier database (not people): shown in the Directory and the recipient picker. */
+export const COMPANY_INFO: [string, string][] = [["hq", "Head-quarter company"], ["hq_country", "HQ country"], ["region", "Supplier area"],
+  ["plant1", "1st plant address"], ["plant2", "2nd plant address"], ["plant3", "3rd plant address"], ["addr", "Correspondence address"]];
+export const PERSON_TITLES: Record<string, string> = { pic1: "IMDS PIC 1", pic2: "IMDS PIC 2", pic3: "IMDS PIC 3", staff: "Marketing staff", spv: "Marketing supervisor",
+  dph: "Department head", gm: "General manager", md: "Marketing director", vp: "Vice president director", pd: "President director" };
+
+/** Every phone number in a cell ("0812…; 0813…", "Aris : +62 896…, Adi : …", "wa.me/62…"), as written. */
+export function phonesIn(cell: string | undefined): { label: string; number: string }[] {
+  const out: { label: string; number: string }[] = [];
+  for (const part of String(cell || "").replace(/wa\.me\//gi, "").split(/[;,\n\/|]+/)) {
+    const at = part.search(/\+?\d/);
+    if (at < 0) continue;
+    const label = part.slice(0, at).replace(/[:\-–]+\s*$/, "").trim();
+    // Numbers written with spaces ("0812 3456 7890") and several numbers in a row ("0812… 0813…"): take tokens until
+    // there are at least 10 digits, then start the next number.
+    let cur: string[] = [], digits = 0;
+    const flush = () => { const n = cur.join(" ").trim(), d = n.replace(/\D/g, ""); if (d.length >= 9 && d.length <= 15) out.push({ label, number: n }); cur = []; digits = 0; };
+    for (const tok of part.slice(at).split(/\s+/)) {
+      const d = tok.replace(/\D/g, "").length;
+      if (!d) { if (cur.length) flush(); continue; }
+      cur.push(tok.replace(/[^\d+().-]/g, "")); digits += d;
+      if (digits >= 10) flush();
+    }
+    if (cur.length) flush();
+  }
+  return out;
+}
+
 /** PUD buyers (TMMIN purchasing). Used when the Directory has no e-mail for a buyer. Same list in the Tracker page. */
 export const BUILTIN_BUYERS: Record<string, { full: string; email: string }> = {
   Puguh: { full: "Wahyu Puguh Bakhtiar", email: "wahyu.bakhtiar@toyota.co.id" },

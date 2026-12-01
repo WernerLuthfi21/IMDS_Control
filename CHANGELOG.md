@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-01 · Supplier database: full detail in the Directory and in Pick from database
+
+- Fix: Directory import dropped e-mail addresses written as Excel links (mailto:) — most IMDS PIC e-mails were lost. Hyperlink, rich-text and date cells now keep their text.
+- Import keeps company details: head-quarter company, HQ country, supplier area (Jakarta / Karawang …), 1st–3rd plant and correspondence address (Directory → Edit contact details → Company).
+- Pick from database: every person (IMDS PIC / engineer with position, marketing staff, supervisor, department head, GM, marketing director, vice president, president director, additional contacts), TMMIN PUD buyers, and every number in a cell ("Aris : …, Adi : …" become two rows). Role chips with counts; More filters: supplier type, area, HQ country, PUD buyer, IMDS WA community; "By supplier" view with code, type, area, country, buyer, WA badge, addresses and "select everyone at this supplier".
+
 ## 2026-11-30 · Fix: "Send test to me" skipped with reason "message"
 
 - The Custom template's {message} was left empty and the test was skipped. "Check before sending" now asks for {message} (and other fields only you can fill) even when there are no recipients yet, and locks the buttons until it is typed.

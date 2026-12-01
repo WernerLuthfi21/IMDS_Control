@@ -39,7 +39,8 @@ function stub() {
     await page.route("**/api/imds-master/settings**", (r) => {
       if (r.request().method() === "PUT") { st.templatesPut.push(r.request().postDataJSON()); return r.fulfill({ json: { version: st.templatesPut.length } }); }
       const key = new URL(r.request().url()).searchParams.get("key");
-      if (key === "directory") return r.fulfill({ json: { value: { entries: { s100: { name: "PT Synthetic Seals", code: "S100", f: { pic1_name: "Rina", pic1_phone: "0812 0000 0101" } } } }, version: 1 } });
+      if (key === "directory") return r.fulfill({ json: { value: { entries: { s100: { name: "PT Synthetic Seals", code: "S100", type: "COMPONENT", f: { pic1_name: "Rina", pic1_position: "Engineering - Development", pic1_phone: "0812 0000 0101", pd_name: "Pres Synthetic", pd_phone: "0811 0000 0201", staff_name: "Staff Synthetic", staff_phone: "Aris : +62 896-0000-0301, Adi : +62 896-0000-0302", region: "Karawang Suppliers", hq_country: "Japan", buyer: "Puguh", wa_added: "1", plant1: "Jl. Sintetis 1, Karawang" } },
+        s200: { name: "PT Synthetic Steel", code: "S200", type: "DIRECT MATERIAL", f: { pic1_name: "Budi", pic1_phone: "0813 0000 0101", region: "Jakarta Suppliers", hq_country: "Indonesia" } } } }, version: 1 } });
       return r.fulfill({ json: { value: null, version: 0 } });
     });
     await page.route("**/api/imds-master/tracker-data", (r) => r.fulfill({ status: 403, json: { error: "restricted" } }));
@@ -322,4 +323,45 @@ test("Send test to me with the Custom template: asks for {message} first, then s
   await expect(page.getByText(/^Test: 1 queued/)).toBeVisible();
   const t = be.st.posts.find((p) => p.action === "quick-send")!;
   expect(t).toMatchObject({ mode: "test", testTo: "08152024992" }); expect(String(t.body)).toContain("Tes kirim malam ini.");
+});
+
+test("Pick from database: every person and number, role chips, more filters, by-supplier view with company details", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.goto("/follow-up#custom/whatsapp/manual");
+  await page.getByRole("button", { name: "Pick from database" }).click();
+  const box = page.getByRole("dialog", { name: "Pick recipients from the database" });
+  await box.getByRole("radio", { name: /Supplier Directory/ }).click();
+  // Both numbers in one cell, named as the cell says; the engineer's position; the president director.
+  await expect(box.getByText("Aris", { exact: true })).toBeVisible(); await expect(box.getByText("Adi", { exact: true })).toBeVisible();
+  await expect(box.getByText(/IMDS PIC 1 · Engineering - Development/)).toBeVisible();
+  await box.getByRole("button", { name: /VP \/ President/ }).click();
+  await expect(box.locator(".ob-people li")).toHaveCount(1); await expect(box.locator(".ob-people")).toContainText("Pres Synthetic");
+  await box.getByRole("button", { name: /VP \/ President/ }).click();
+  await box.getByText("More filters").click();
+  await box.getByLabel("Supplier type").selectOption("DIRECT MATERIAL");
+  await expect(box.getByText("Budi")).toBeVisible(); await expect(box.getByText("Aris", { exact: true })).toHaveCount(0);
+  await box.getByLabel("Supplier type").selectOption("");
+  await box.getByLabel("PUD buyer").selectOption("Puguh");
+  await box.getByLabel("In the IMDS WA community").check();
+  await box.getByRole("radio", { name: /By supplier/ }).click();
+  await box.getByRole("button", { name: /PT Synthetic Seals/ }).click();
+  await expect(box.getByText("Jl. Sintetis 1, Karawang")).toBeVisible();
+  await expect(box.getByRole("button", { name: /PT Synthetic Seals/ })).toContainText("Karawang Suppliers · Japan · Buyer Puguh · WA community");
+  await box.getByLabel("Select everyone at PT Synthetic Seals").check();
+  await box.getByRole("button", { name: /Add 4 recipients/ }).click();
+  await expect(page.getByRole("list", { name: "Picked recipients" }).getByRole("listitem")).toHaveCount(4);
+});
+
+for (const theme of ["light", "dark"] as const) test(`Detailed picker passes the contrast audit in ${theme}`, async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.addInitScript((t) => { try { localStorage.setItem("imds-theme", t); } catch { /* blocked */ } }, theme);
+  await page.goto("/follow-up#custom/whatsapp/manual");
+  await page.getByRole("button", { name: "Pick from database" }).click();
+  const box = page.getByRole("dialog", { name: "Pick recipients from the database" });
+  await box.getByRole("button", { name: /IMDS PIC/ }).click();
+  await box.getByText("More filters").click();
+  await box.getByRole("radio", { name: /By supplier/ }).click();
+  await box.getByRole("button", { name: /PT Synthetic Seals/ }).click();
+  await expect(box.getByText("Jl. Sintetis 1, Karawang")).toBeVisible();
+  expect(await auditContrast(page), "picker").toEqual([]);
 });

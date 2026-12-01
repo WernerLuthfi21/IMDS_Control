@@ -23,7 +23,15 @@ const DAY = 86_400_000;
 
 export function trackerCell(value: unknown): string {
   if (value == null) return "";
-  if (typeof value === "object") return "result" in value ? trackerCell(value.result) : "";
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10);
+  if (typeof value === "object") {
+    const v = value as { result?: unknown; text?: unknown; hyperlink?: unknown; richText?: { text?: string }[] };
+    if ("result" in v) return trackerCell(v.result);
+    // Hyperlink cells (e-mail addresses typed in Excel become mailto: links) and rich text keep their visible text.
+    if (Array.isArray(v.richText)) return trackerCell(v.richText.map((r) => r.text || "").join(""));
+    if ("text" in v) return trackerCell(typeof v.text === "object" ? v.text : String(v.text ?? "")) || (typeof v.hyperlink === "string" ? trackerCell(v.hyperlink.replace(/^mailto:/i, "")) : "");
+    return "";
+  }
   const text = String(value);
   if (/^\{\s*"(?:formula|sharedFormula|result|error)"\s*:/.test(text)) {
     try { return trackerCell(JSON.parse(text)); } catch { return ""; }

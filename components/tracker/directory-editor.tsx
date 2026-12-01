@@ -3,22 +3,13 @@
 import { useRef, useState, type FormEvent } from "react";
 import {
   STRATA,
+  COMPANY_INFO,
+  PERSON_TITLES,
   type DirEntry,
   type DirPerson,
 } from "@/lib/followup/directory";
 
-const titles: Record<string, string> = {
-  pic1: "IMDS PIC 1",
-  pic2: "IMDS PIC 2",
-  pic3: "IMDS PIC 3",
-  staff: "Marketing staff",
-  spv: "Marketing supervisor",
-  dph: "Department head",
-  gm: "General manager",
-  md: "Marketing director",
-  vp: "Vice president director",
-  pd: "President director",
-};
+const titles = PERSON_TITLES;
 type Props = { entry: DirEntry; save: (entry: DirEntry) => Promise<void> };
 
 export function DirectoryEditor({ entry, save }: Props) {
@@ -107,6 +98,15 @@ export function DirectoryEditor({ entry, save }: Props) {
               PUD buyer
               <input name="buyer" defaultValue={entry.f?.buyer} />
             </label>
+            <fieldset>
+              <legend>Company</legend>
+              {COMPANY_INFO.map(([k, label]) => (
+                <label key={k}>
+                  {label}
+                  <input name={k} defaultValue={entry.f?.[k]} />
+                </label>
+              ))}
+            </fieldset>
             {Object.values(STRATA)
               .flat()
               .map((person) => (

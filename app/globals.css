@@ -2180,3 +2180,24 @@ a[aria-disabled=true]{opacity:.45;pointer-events:none}
 /* Inside the Tracker frame the frame is as tall as its content: keep sheets in the flow and dialogs centred. */
 @media(max-width:560px){.embed-shell .ob-picker-box{position:static;max-height:none;border-radius:var(--ob-r);box-shadow:var(--e-2)}.embed-shell .ob-picker-foot{position:static}.embed-shell .cfm{margin:auto;width:calc(100vw - 16px);border-radius:var(--r-3)}}
 @media(max-width:560px){.ob,.ob-bar,.ob-bar>*,.ob-scopes>*,.ob-auto,.ob-steps,.ob-step,.ob-step-body{min-width:0;max-width:100%}.ob-scope{min-width:0;padding:0 6px;gap:5px}.ob-scope b,.ob-scope span{overflow:hidden;text-overflow:ellipsis}}
+/* Picker: role chips, by-supplier view */
+.ob-chips .ob-chip{border-style:solid;display:inline-flex;align-items:center;gap:5px;min-height:30px}
+.ob-chips .ob-chip span{font-weight:600;color:var(--muted)}
+.ob-chips .ob-chip.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent,var(--surface))}
+.ob-chips .ob-chip.on span{color:inherit}
+.ob-picker-head .ob-seg{margin-left:auto}
+.ob-picker-head .ob-seg button{min-height:30px;font-size:var(--text-sm)}
+.ob-picker-more>summary{font-weight:600}
+.ob-cos{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:420px;overflow:auto}
+.ob-co{border:1px solid var(--line-strong);border-radius:var(--ob-r-sm);background:var(--surface)}
+.ob-co-head{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--surface-2);border-bottom:1px solid var(--line);border-radius:var(--ob-r-sm) var(--ob-r-sm) 0 0}
+.ob-co-name{flex:1;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 8px;align-items:center;text-align:left;border:0;background:transparent;color:var(--ink);cursor:pointer;padding:0;min-width:0}
+.ob-co-name b{font-size:var(--text-md)}
+.ob-co-name small{grid-column:1;font-size:var(--text-xs);color:var(--muted);overflow-wrap:anywhere}
+.ob-co-name .ob-count,.ob-co-name svg{grid-row:1/3}
+.ob-co-name[aria-expanded=true] svg{transform:rotate(180deg)}
+.ob-co-info{margin:0;padding:8px 12px;display:grid;gap:4px;border-bottom:1px solid var(--line);font-size:var(--text-xs)}
+.ob-co-info div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px}
+.ob-co-info dt{color:var(--muted)}.ob-co-info dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
+.ob-co .ob-people{border:0;border-radius:0;max-height:none}
+@media(max-width:560px){.ob-co-info div{grid-template-columns:1fr}.ob-cos{max-height:none}.ob-picker-head{flex-wrap:wrap}}
