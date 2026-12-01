@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-01 · WA Relay 2.3.0: fix 405 "Connection Failure" (no QR)
+
+- WhatsApp refuses new links from clients that announce themselves as a plain web client; the bot now announces the macOS desktop client (the installed Baileys file is patched once on start, no reinstall) and uses the newest known WhatsApp version instead of a possibly stale one.
+- A 408 is only treated as "QR expired" when a QR was really shown; otherwise it is a network error with a growing pause (no 2-second loop).
+- Running 2.2 bots update themselves within a few minutes.
+
 ## 2026-12-01 · Tracker e-mails: same supplier PDF as the Tracker, editable senders, real test, copy part numbers
 
 - Automatic e-mails (and Compose without a browser copy) now attach the same "Supplier PDF" as the Tracker button (`lib/followup/supplier-pdf.ts`, drawn on the server by the Tracker's own renderer, Jakarta time), named `IMDS_<SUPPLIER>.pdf`, with exactly that supplier's parts. The old text report is only a fallback and no longer prints `{"error":"#N/A"}` or formulas.
