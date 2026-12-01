@@ -69,16 +69,18 @@ export function WaSender({ data, reload }: { data: CommData | null; reload: () =
     save(unixLike ? j.unix : j.windows, unixLike ? "setup-imds-wa-relay.sh" : "setup-imds-wa-relay.cmd");
     return replaces ? "Downloaded. Double-click it on the same PC: it stops the old bot, installs the new one and keeps the WhatsApp link. The old entry disappears once the new one reports in." : "Downloaded. Double-click it on the PC that stays on (Windows: More info → Run anyway).";
   });
-  const relink = (id: string) => run("relink", async () => { if (!window.confirm("Log this WhatsApp out of the sender and show a new QR here? Use it to link another number or to fix a broken link.")) return "Nothing changed."; await commCall({ action: "relay-command", id, command: "relink" }); return "Sent to the PC. A new QR appears here within about 30 seconds."; });
+  const relink = (id: string) => run("relink", async () => { if (live && !window.confirm("Log this WhatsApp out of the sender and show a new QR here? Use it to link another number or to fix a broken link.")) return "Nothing changed."; await commCall({ action: "relay-command", id, command: "relink" }); return "Sent to the PC. A new QR appears here within about 30 seconds."; });
   const remove = (id: string) => run("remove", async () => { if (!window.confirm("Remove this WhatsApp sender? The bot on the PC stops.")) return "Nothing changed."; await commCall({ action: "revoke-relay", id }); return "Removed."; });
 
   if (data?.provider?.mode === "cloud") return <div className="ob-sender"><span className="status status-green">Official WhatsApp Cloud API</span><span className="ob-hint">Free-text blasts need the WA Relay; the Cloud API only sends provider-approved templates.</span></div>;
   // The three checks a person can see: installer downloaded · bot running on a PC · WhatsApp linked.
   const seen = cur?.lastSeen || null, running = fresh(seen, live ? 12 : 2), linked = Boolean(live);
-  const st = !cur ? "none" : linked && running ? "ok" : !seen ? "installer" : !running ? "offline" : qr ? "qr" : cur.state === "logged_out" ? "loggedout" : "connecting";
+  const st = !cur ? "none" : linked && running ? "ok" : !seen ? "installer" : !running ? "offline" : qr ? "qr" : cur.state === "logged_out" ? "loggedout" : cur.state?.startsWith("error:") ? "error" : "connecting";
+  const code = cur?.state?.startsWith("error:") ? cur.state.slice(6) : "";
   const head: Record<string, [string, string]> = {
     none: ["status-amber", "Not set up yet"], installer: ["status-amber", "Waiting for the PC to run the installer"], offline: ["status-red", "The sender PC is offline"],
     qr: ["status-amber", "Scan the QR with the WhatsApp phone"], loggedout: ["status-amber", "WhatsApp was logged out — a new QR is coming"], connecting: ["status-blue", "Bot running — connecting to WhatsApp…"],
+    error: ["status-amber", code.startsWith("440") ? "This WhatsApp link is open in another relay window or PC" : code.startsWith("403") ? "WhatsApp refused this number" : `WhatsApp refused the connection (${code}) — retrying by itself`],
     ok: ["status-green", `Connected · ${live?.number || "your number"} · ${live?.sentToday ?? 0}/${live?.settings?.dailyCap || live?.dailyCap || "?"} today`],
   };
   return <div className="ob-sender" aria-label="WhatsApp sender">
@@ -99,9 +101,15 @@ export function WaSender({ data, reload }: { data: CommData | null; reload: () =
       <li>Make sure the PC is on, awake and online.</li>
       <li>Open the <b>IMDS WA Relay</b> window (it starts with Windows). If it is closed: press Win+R, type <code>%LOCALAPPDATA%\IMDS-WA-Relay\start-relay.cmd</code>, Enter.</li>
       <li>Still nothing after a minute? {admin ? <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void install(cur!.id)}>Repair / reinstall on this PC</button> : "Ask an admin to repair it."} (keeps the WhatsApp link).</li></ol></div>}
+    {st === "error" && <div className="ob-fix"><b>What to do</b><ol className="ob-howto">
+      {code.startsWith("440") ? <li>Close the other <b>IMDS WA Relay</b> window (or the bot on the other PC). Only one copy may use this WhatsApp link; this one takes over within a minute.</li>
+        : code.startsWith("403") ? <li>Open WhatsApp on the sender phone: the number may be restricted for sending automatically. Wait, or link another number.</li>
+        : <li>Nothing yet: the bot retries by itself with a growing pause (up to 1 minute) and starts the link from scratch after two failed tries.</li>}
+      <li>Still stuck after 2 minutes? {admin ? <><button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void relink(cur!.id)}>Show a new QR</button> or <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void install(cur!.id)}>Repair / reinstall on this PC</button></> : "ask an admin to show a new QR."}</li></ol></div>}
     {(st === "qr" || st === "loggedout" || st === "connecting") && <div className="ob-qr-box">
       {qr && svg ? <div className="ob-qr" role="img" aria-label="WhatsApp pairing QR code" dangerouslySetInnerHTML={{ __html: svg }}/> : <div className="ob-qr ob-qr-wait" aria-hidden="true">QR…</div>}
-      <ol className="ob-howto"><li>On the WhatsApp phone (dedicated number): <b>Settings → Linked devices → Link a device</b>.</li><li>Scan this QR. It refreshes by itself every 20 seconds.</li><li>This box turns green when linked.</li></ol></div>}
+      <ol className="ob-howto"><li>On the WhatsApp phone (dedicated number): <b>Settings → Linked devices → Link a device</b>.</li><li>Scan this QR. It refreshes by itself every 20 seconds.</li><li>This box turns green when linked.</li>
+        {!qr && <li className="ob-hint">No QR after a minute? Press <b>Show a new QR</b> below. The bot window on the PC shows the reason if WhatsApp refuses.</li>}</ol></div>}
     {admin && cur && <div className="ob-row ob-sender-acts">
       {cur.connected && <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void relink(cur.id)}>Link another number (new QR)</button>}
       {!cur.connected && running && <button type="button" className="btn btn-sm" disabled={!!busy} onClick={() => void relink(cur.id)}>Show a new QR</button>}
