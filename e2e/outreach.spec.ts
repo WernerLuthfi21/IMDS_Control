@@ -393,6 +393,30 @@ for (const theme of ["light", "dark"] as const) test(`Import a list (${theme}): 
   await expect(list).toContainText("Budi"); await expect(list).toContainText("Rina");
 });
 
+for (const theme of ["light", "dark"] as const) test(`Import a list (${theme}): backup contacts get their own name, every number is checked`, async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.addInitScript((t) => { try { localStorage.setItem("imds-theme", t); } catch { /* blocked */ } }, theme);
+  await page.goto("/follow-up#custom/whatsapp/manual");
+  await page.getByRole("button", { name: "Import list (Excel / CSV)" }).click();
+  const box = page.getByRole("dialog", { name: "Import a list" });
+  await box.getByLabel(/Or paste rows/).fill("Supplier\tKontak utama\tWhatsApp\tCadangan (jabatan)\tWA cadangan\nPT Synthetic Steel\tBudi\t81300000999\tQA Manager\t+81300000998\nPT Synthetic Glass\tSari\t021 5550 0101\t\t");
+  await box.getByRole("button", { name: "Read pasted rows" }).click();
+  await expect(box.getByLabel("Column WA cadangan")).toHaveValue("phone2");
+  const status = box.getByRole("status");
+  await expect(status).toContainText("2 suppliers"); await expect(status).toContainText("1 backup");
+  await expect(status).toContainText("1 number fixed"); await expect(status).toContainText("2 to check");
+  const steel = box.getByRole("rowgroup").filter({ hasText: "PT Synthetic Steel" });
+  await expect(steel).toContainText("Budi"); await expect(steel).toContainText("QA Manager");
+  await expect(steel).toContainText("+6281300000999");
+  expect(await auditContrast(page), "import checks").toEqual([]);
+  await expect(box.getByRole("button", { name: "Add 1 recipient" })).toBeVisible();
+  await steel.getByLabel("Number is right").check();
+  await box.getByLabel("Number for Sari (row 3)").fill("0812 5550 0101");
+  await box.getByRole("button", { name: "Add 3 recipients" }).click();
+  const list = page.getByRole("list", { name: "Picked recipients" });
+  await expect(list).toContainText("Sari"); await expect(list).toContainText("PT Synthetic Steel");
+});
+
 test("Import a list from an Excel file", async ({ page }) => {
   const be = stub(); await be.handle(page);
   const wb = new Workbook(); const ws = wb.addWorksheet("Targets");

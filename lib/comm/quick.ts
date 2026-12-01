@@ -25,7 +25,9 @@ const EMAIL = /^[^\s@;,<>]+@[^\s@;,<>]+\.[^\s@;,<>]+$/;
 /** 0812… / +62 812… / 62812… → 62812…; anything else → "". */
 export function normalizePhone(v: string): string {
   const d = String(v || "").replace(/[^\d+]/g, "").replace(/^\+/, "");
-  const n = d.startsWith("0") ? "62" + d.slice(1) : d;
+  // "0812…" → 62812…; "620812…" → 62812…; "812…" without + (Excel dropped the 0) → 62812…. "+81…" stays foreign.
+  let n = d.startsWith("0") ? "62" + d.slice(1) : d.startsWith("620") ? "62" + d.slice(3) : d;
+  if (!/^\s*\+/.test(String(v || "")) && /^8[1-9]\d{7,10}$/.test(n)) n = "62" + n;
   return /^[1-9]\d{7,14}$/.test(n) ? n : "";
 }
 export const normalizeAddress = (channel: Channel, v: string) => channel === "email" ? (EMAIL.test(String(v).trim()) ? String(v).trim().toLowerCase() : "") : normalizePhone(v);

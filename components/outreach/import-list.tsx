@@ -6,10 +6,19 @@ import { useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, X } from "lucide-react";
 import type { QuickRecipient } from "@/lib/comm/quick";
 import type { Channel } from "@/lib/outreach/templates";
-import { detectColumns, findHeader, parseText, planImport, toRows, type Column, type Known, type Role } from "@/lib/outreach/import-list";
+import { applyEdits, detectColumns, findHeader, parseText, planImport, sendable, toRows, type Column, type Known, type Planned, type Role } from "@/lib/outreach/import-list";
 import { knownContacts } from "./recipient-picker";
 
-const ROLES: [Role, string][] = [["name", "Name"], ["company", "Supplier / company"], ["phone", "WhatsApp / phone"], ["email", "E-mail"], ["position", "Position"], ["field", "Extra {field}"], ["skip", "Ignore"]];
+const ROLES: [Role, string][] = [["company", "Supplier / company"], ["name", "Name"], ["position", "Position"], ["phone", "WhatsApp / phone"], ["email", "E-mail"],
+  ["name2", "Backup: name / position"], ["phone2", "Backup: WhatsApp / phone"], ["email2", "Backup: e-mail"], ["field", "Extra {field}"], ["skip", "Ignore"]];
+const shown = (channel: Channel, a: string) => (a ? (channel === "email" ? a : "+" + a) : "—");
+
+/** Rows grouped under their supplier, in list order. */
+function bySupplier(plan: Planned[]): [string, Planned[]][] {
+  const m = new Map<string, Planned[]>();
+  for (const p of plan) { const k = p.company || "(no supplier)"; m.set(k, [...(m.get(k) || []), p]); }
+  return [...m];
+}
 type Sheet = { name: string; rows: string[][] };
 
 async function readFile(f: File): Promise<Sheet[]> {
@@ -32,15 +41,23 @@ async function readFile(f: File): Promise<Sheet[]> {
 export function ImportList({ channel, onAdd }: { channel: Channel; onAdd: (list: QuickRecipient[]) => void }) {
   const [open, setOpen] = useState(false), [sheets, setSheets] = useState<Sheet[]>([]), [sheet, setSheet] = useState(0), [paste, setPaste] = useState("");
   const [cols, setCols] = useState<Column[] | null>(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [fileName, setFileName] = useState("");
-  const [fromDb, setFromDb] = useState(true), [everyone, setEveryone] = useState(false), [known, setKnown] = useState<Known[] | null>(null);
+  const [fromDb, setFromDb] = useState(true), [everyone, setEveryone] = useState(false), [backups, setBackups] = useState(true), [known, setKnown] = useState<Known[] | null>(null);
+  const [edits, setEdits] = useState<Record<string, string>>({}), [confirmed, setConfirmed] = useState<Set<string>>(new Set()), [onlyIssues, setOnlyIssues] = useState(false);
   useEffect(() => { if (!open || known) return; let on = true; knownContacts(channel).then((k) => { if (on) setKnown(k); }, () => { if (on) setKnown([]); }); return () => { on = false; }; }, [open, known, channel]);
 
   const rows = useMemo(() => sheets[sheet]?.rows || [], [sheets, sheet]);
   const header = useMemo(() => findHeader(rows), [rows]);
   const columns = useMemo(() => cols || (rows.length ? detectColumns(rows, header) : []), [cols, rows, header]);
   const people = useMemo(() => (rows.length ? toRows(rows, header, columns) : []), [rows, header, columns]);
-  const plan = useMemo(() => planImport(people, channel, known || [], { fromDatabase: fromDb, everyone }), [people, channel, known, fromDb, everyone]);
-  const ok = plan.filter((p) => p.address), counts = { ready: plan.filter((p) => p.status === "ready").length, matched: plan.filter((p) => p.status === "matched").length, missing: plan.filter((p) => p.status === "missing").length };
+  const base = useMemo(() => planImport(people, channel, known || [], { fromDatabase: fromDb, everyone, backups }), [people, channel, known, fromDb, everyone, backups]);
+  const plan = useMemo(() => applyEdits(base, channel, edits, confirmed), [base, channel, edits, confirmed]);
+  const ok = useMemo(() => sendable(plan), [plan]);
+  const hasBackup = people.some((p) => p.backup);
+  const n = (f: (p: Planned) => boolean) => plan.filter(f).length;
+  const counts = { suppliers: new Set(plan.filter((p) => p.address).map((p) => p.company)).size, main: n((p) => p.who === "main" && p.status === "ready"), backup: n((p) => p.who === "backup"), matched: n((p) => p.status === "matched"),
+    fixed: n((p) => p.check === "fixed"), check: n((p) => p.status !== "missing" && (p.check === "check" || p.check === "bad")), missing: n((p) => p.status === "missing") };
+  const issue = (p: Planned) => p.status === "missing" || p.check !== "ok";
+  const groups = bySupplier(onlyIssues ? plan.filter(issue) : plan);
 
   async function load(f: File | undefined) {
     if (!f) return;
@@ -52,7 +69,7 @@ export function ImportList({ channel, onAdd }: { channel: Channel; onAdd: (list:
   function add() {
     const seen = new Set<string>();
     onAdd(ok.filter((p) => !seen.has(p.address) && seen.add(p.address)).map((p) => ({ name: p.name || p.company || p.address, address: p.address, values: p.values })));
-    setOpen(false); setSheets([]); setPaste(""); setCols(null);
+    setOpen(false); setSheets([]); setPaste(""); setCols(null); setEdits({}); setConfirmed(new Set());
   }
   const setRole = (i: number, role: Role) => setCols(columns.map((c) => (c.index === i ? { ...c, role } : c)));
 
@@ -80,13 +97,29 @@ export function ImportList({ channel, onAdd }: { channel: Channel; onAdd: (list:
         <div className="ob-row">
           <label className="ob-checks"><input type="checkbox" checked={fromDb} onChange={(e) => setFromDb(e.target.checked)}/> No {channel === "email" ? "e-mail" : "number"} in a row: use the database contact of that supplier (IMDS PIC / engineer first)</label>
           {fromDb && <label className="ob-checks"><input type="checkbox" checked={everyone} onChange={(e) => setEveryone(e.target.checked)}/> All contacts of that supplier</label>}
+          {hasBackup && <label className="ob-checks"><input type="checkbox" checked={backups} onChange={(e) => setBackups(e.target.checked)}/> Backup contacts too (their own name / position)</label>}
         </div>
-        <p className="ob-import-sum" role="status"><b className="ob-ok">{counts.ready} from the list</b> · <b className="ob-ok">{counts.matched} from the database</b>{counts.missing ? <> · <b className="ob-warn">{counts.missing} not found</b></> : null}{!known ? " · loading the database…" : ""}</p>
-        <div className="table-scroll ob-table ob-import-table"><table className="register-table"><thead><tr><th>Row</th><th>Recipient</th><th>Supplier</th><th>{channel === "email" ? "E-mail" : "WhatsApp"}</th><th>Source</th></tr></thead>
-          <tbody>{plan.slice(0, 300).map((p, i) => <tr key={i} className={p.status === "missing" ? "ob-row-missing" : undefined}><td>{p.line}</td><td>{p.name || "—"}</td><td>{p.company || "—"}</td><td className="mono">{p.address ? (channel === "email" ? p.address : "+" + p.address) : "—"}</td>
-            <td>{p.status === "ready" ? <span className="ob-ok">From the list</span> : p.status === "matched" ? <span className="ob-ok">{p.how}</span> : <span className="ob-warn">{p.how}</span>}</td></tr>)}</tbody></table></div>
+        <p className="ob-import-sum" role="status"><b>{counts.suppliers} supplier{counts.suppliers === 1 ? "" : "s"}</b> · <b className="ob-ok">{counts.main} from the list</b>{counts.backup ? <> · <b className="ob-ok">{counts.backup} backup</b></> : null} · <b className="ob-ok">{counts.matched} from the database</b>
+          {counts.fixed ? <> · <b className="ob-ok">{counts.fixed} {channel === "email" ? "e-mail" : "number"}{counts.fixed === 1 ? "" : "s"} fixed</b></> : null}
+          {counts.check ? <> · <b className="ob-warn">{counts.check} to check</b></> : null}{counts.missing ? <> · <b className="ob-warn">{counts.missing} not found</b></> : null}{!known ? " · loading the database…" : ""}</p>
+        {(counts.check > 0 || counts.fixed > 0 || counts.missing > 0) && <label className="ob-checks"><input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)}/> Show only fixed / to check / not found</label>}
+        <div className="table-scroll ob-table ob-import-table"><table className="register-table"><thead><tr><th>Row</th><th>Recipient</th><th>{channel === "email" ? "E-mail" : "WhatsApp"}</th><th>Check</th></tr></thead>
+          {groups.map(([company, list]) => <tbody key={company}><tr className="ob-import-group"><th colSpan={4} scope="rowgroup">{company} <span className="ob-hint">· {list.filter((p) => p.address).length} recipient{list.filter((p) => p.address).length === 1 ? "" : "s"}</span></th></tr>
+            {list.slice(0, 400).map((p) => <tr key={p.key} className={p.status === "missing" ? "ob-row-missing" : undefined}>
+              <td>{p.line}</td>
+              <td><b>{p.name || "—"}</b>{p.position ? <span className="ob-hint"> · {p.position}</span> : null}<br/><span className="ob-hint">{p.status === "missing" ? p.how : p.who === "database" ? "database · " + p.how : p.how}</span></td>
+              <td className="mono">{p.status === "missing" ? "—" : p.check === "check" || p.check === "bad" || edits[p.key] !== undefined
+                ? <input className="input-field ob-import-fix" aria-label={`Number for ${p.name} (row ${p.line})`} value={edits[p.key] ?? (p.address ? shown(channel, p.address) : p.raw)} onChange={(e) => setEdits({ ...edits, [p.key]: e.target.value })}/>
+                : shown(channel, p.address)}</td>
+              <td>{p.status === "missing" ? <span className="ob-warn">Not found</span>
+                : p.check === "ok" ? <span className="ob-ok">OK{p.note ? <span className="ob-hint"> · {p.note}</span> : null}
+                  {confirmed.has(p.key) && edits[p.key] === undefined && <label className="ob-checks"><input type="checkbox" checked onChange={() => { const c = new Set(confirmed); c.delete(p.key); setConfirmed(c); }}/> Number is right</label>}</span>
+                : p.check === "fixed" ? <span className="ob-ok">Fixed<span className="ob-hint"> · {p.note}</span></span>
+                : <span className="ob-warn">{p.check === "bad" ? "Wrong" : "Check"}<span className="ob-hint"> · {p.note}</span>
+                  {p.check === "check" && <label className="ob-checks"><input type="checkbox" checked={confirmed.has(p.key)} onChange={(e) => { const c = new Set(confirmed); if (e.target.checked) c.add(p.key); else c.delete(p.key); setConfirmed(c); }}/> Number is right</label>}</span>}</td></tr>)}</tbody>)}
+        </table></div>
         <div className="ob-row ob-picker-foot"><button type="button" className="ob-btn ob-btn-now" disabled={!ok.length} onClick={add}>Add {ok.length} recipient{ok.length === 1 ? "" : "s"}</button>
-          {counts.missing > 0 && <span className="ob-hint">Rows not found are left out; add them by hand or fix the list.</span>}</div>
+          {(counts.missing > 0 || counts.check > 0) && <span className="ob-hint">{counts.check > 0 ? `${counts.check} ${channel === "email" ? "e-mail(s)" : "number(s)"} wait for a check (correct it or tick “Number is right”). ` : ""}{counts.missing > 0 ? "Rows not found are left out." : ""}</span>}</div>
       </>}
     </div>}
   </>;
