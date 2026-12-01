@@ -1019,6 +1019,11 @@ main{padding:27px 29px 32px}
         <div class="panel-head"><div><h2 id="h-modelcfg">Models &amp; deadlines</h2><p class="panel-sub">Models are discovered from the workbook. Deadlines are never invented: set one here, or leave it empty. Values tagged “legacy” were carried over from the original tracker — please verify them.</p></div></div>
         <div class="table-wrap"><table class="tbl"><caption class="sr-only">Model deadlines and colours</caption><thead><tr><th scope="col">Model</th><th scope="col" class="r">Parts</th><th scope="col">Deadline</th><th scope="col">Source</th><th scope="col" class="c">Dashboard</th><th scope="col" class="c">PDF</th><th scope="col">Colour</th><th scope="col"><span class="sr-only">Reset</span></th></tr></thead><tbody id="model-config-tbody"></tbody></table></div>
       </section>
+      <section class="panel" aria-labelledby="h-progress">
+        <div class="panel-head"><div><h2 id="h-progress">Progress %</h2><p class="panel-sub">What counts as done in every percentage (dashboard, Reports, PDFs and the PDFs of automatic e-mails). Saved for the whole team.</p></div></div>
+        <div class="row-actions"><span class="seg-label">Counts as done</span><div class="seg"><button type="button" class="seg-btn" data-action="progress-basis" data-working="0" aria-pressed="false">Accepted only</button><button type="button" class="seg-btn" data-action="progress-basis" data-working="1" aria-pressed="false">Accepted + TMMIN Working</button></div></div>
+        <p class="muted small" id="pdf-sync-note">Models in the PDF, labels and colours above are saved for the whole team too.</p>
+      </section>
       <section class="panel" aria-labelledby="h-appearance">
         <div class="panel-head"><h2 id="h-appearance">Appearance &amp; shortcuts</h2></div>
         <div class="row-actions"><span class="seg-label">Theme</span><div class="seg"><button type="button" class="seg-btn" data-action="theme" data-mode="light" aria-pressed="false">Light</button><button type="button" class="seg-btn" data-action="theme" data-mode="dark" aria-pressed="false">Dark</button></div></div>
@@ -1447,7 +1452,7 @@ function urgencyForModel(k){
 }
 /* Health drives the model chips + mood emoji. Text label is always shown with the emoji. */
 function modelHealth(k){
-  const c=counts(M.rows(k)),p=pct(c.complete,c.total),d=M.days(k);
+  const c=counts(M.rows(k)),p=pct(doneOf(c),c.total),d=M.days(k);
   if(!c.total)return{id:"empty",label:"No parts",emoji:"😐",cls:"neutral",pct:0,c};
   if(modelDone(k))return{id:"done",label:"Complete",emoji:"🎉",cls:"ok",pct:p,c};
   if(d===Infinity)return{id:"nodl",label:"No deadline",emoji:"😐",cls:"neutral",pct:p,c};
@@ -1592,7 +1597,7 @@ function aggregate(rows){
     const a=m[r.company]||(m[r.company]={company:r.company,parts:0,complete:0,process:0,missing:0,rejected:0,review:0,stop:0,pastDue:false,models:new Set()});
     a.parts++;a[r.status]++;a.models.add(r.model);if(r.pastDue)a.pastDue=true;
   }
-  return Object.values(m).map(a=>({...a,open:a.missing+a.rejected,models:[...a.models].sort((x,y)=>M.get(x).sortOrder-M.get(y).sortOrder),pct:pct(a.complete,a.parts),contact:D.contacts.get(a.company.toUpperCase())||null}));
+  return Object.values(m).map(a=>({...a,open:a.missing+a.rejected,models:[...a.models].sort((x,y)=>M.get(x).sortOrder-M.get(y).sortOrder),pct:pct(doneOf(a),a.parts),contact:D.contacts.get(a.company.toUpperCase())||null}));
 }
 /* Part numbers match with or without dashes / spaces ("8211-VKK" finds 8211VKK030). */
 const normPN=s=>String(s==null?"":s).toUpperCase().replace(/[^A-Z0-9]/g,"");
@@ -1629,10 +1634,10 @@ function priorityAgg(){
   const by={};
   supplierRowsForView().forEach(r=>{(by[r.company]=by[r.company]||[]).push(r)});
   return Object.entries(by).map(([company,rs])=>{
-    const parts=rs.length,complete=rs.filter(r=>r.status==="complete").length,missing=rs.filter(r=>OPEN(r.status)).length;
+    const parts=rs.length,complete=rs.filter(r=>r.status==="complete").length,working=rs.filter(r=>r.status==="process").length,missing=rs.filter(r=>OPEN(r.status)).length;
     const noDate=rs.filter(r=>OPEN(r.status)&&!r.targetDate).length;
     const models=[...new Set(rs.map(r=>r.model))].sort((a,b)=>M.get(a).sortOrder-M.get(b).sortOrder);
-    return{company,parts,complete,missing,noDate,pastDue:rs.some(r=>r.pastDue),pct:pct(complete,parts),models,nearest:Math.min(...models.map(m=>daysFor(company,m)))};
+    return{company,parts,complete,missing,noDate,pastDue:rs.some(r=>r.pastDue),pct:pct(doneOf({complete,process:working}),parts),models,nearest:Math.min(...models.map(m=>daysFor(company,m)))};
   }).filter(a=>a.missing>0).sort((a,b)=>(b.pastDue-a.pastDue)||(b.missing-a.missing)||(a.pct-b.pct));
 }
 
@@ -2039,7 +2044,7 @@ function nextDeadline(){
   const up=open.find(x=>x.d>=0);return up||open[open.length-1];
 }
 function renderOverview(){
-  const c=counts(UI.viewBase),p=pct(c.complete,c.total);
+  const c=counts(UI.viewBase),p=pct(doneOf(c),c.total);
   const act=priorityAgg();
   /* hero copy */
   const when=SRC.lastSync?new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}).format(SRC.lastSync):"—";
@@ -2120,7 +2125,7 @@ function renderModels(){
   $("#models-count").innerHTML=keys.length+" model"+(keys.length===1?"":"s")+" discovered from the workbook"+(hid?` · ${hid} hidden — <button type="button" class="link-btn" data-action="go" data-view="settings">manage in Settings</button>`:"");
   const mg=$("#models-grid");mg.style.setProperty("--cols-d",String(Math.max(1,Math.ceil(keys.length/Math.ceil(keys.length/4)))));mg.innerHTML=keys.map(modelTileHTML).join("");
   const box=$("#model-detail"),all=F.model==="ALL"||!D.registry.has(F.model),k=F.model;
-  const rows=all?visibleRecords():M.rows(k),c=counts(rows),p=pct(c.complete,c.total);
+  const rows=all?visibleRecords():M.rows(k),c=counts(rows),p=pct(doneOf(c),c.total);
   const agg=aggregate(rows).sort((a,b)=>(b.open-a.open)||(b.process-a.process)||a.company.localeCompare(b.company));
   const shown=agg.slice(0,all?12:60);
   let sub;
@@ -2130,7 +2135,7 @@ function renderModels(){
   box.style.setProperty("--mc",all?"var(--violet)":M.color(k));
   box.innerHTML=`<div class="detail-top"><div><h2 class="detail-title">${all?"All models":`<span class="mdot" aria-hidden="true"></span><span translate="no">${esc(M.label(k))}</span>`}</h2><p class="panel-sub">${sub}</p></div>
       <div class="detail-actions">${h?`<span class="health health-${h.cls} big"><span aria-hidden="true">${h.emoji}</span>${esc(h.label)}</span>`:""}<button type="button" class="btn btn-primary btn-sm" data-action="go" data-view="suppliers">Open suppliers</button><button type="button" class="btn btn-secondary btn-sm" data-action="go" data-view="followup">Follow-up</button>${all?"":`<button type="button" class="btn btn-ghost btn-sm" data-action="clear-filter" data-key="model">Show all models</button>`}</div></div>
-    <div class="detail-body"><div class="detail-stats"><div class="dstat big"><span class="num">${p}<small>%</small></span><span>submitted</span></div>${[["complete","Submitted"],["process","Working"],["missing","Not Submitted Yet"],["rejected","Rejected"]].map(([s,l])=>`<div class="dstat t-${STATUS[s].cls}"><span class="num">${fmt(c[s])}</span><span>${l}</span></div>`).join("")}</div>
+    <div class="detail-body"><div class="detail-stats"><div class="dstat big"><span class="num">${p}<small>%</small></span><span>${progressWorking()?"accepted + working":"submitted"}</span></div>${[["complete","Submitted"],["process","Working"],["missing","Not Submitted Yet"],["rejected","Rejected"]].map(([s,l])=>`<div class="dstat t-${STATUS[s].cls}"><span class="num">${fmt(c[s])}</span><span>${l}</span></div>`).join("")}</div>
       <div class="detail-list"><h3 class="list-h">${all?"Suppliers needing the most attention":"Suppliers in this model"} <span class="muted num">${agg.length}</span></h3>
       <table class="tbl compact brk"><caption class="sr-only">Supplier breakdown</caption><thead><tr><th scope="col">Supplier</th><th scope="col">Parts</th><th scope="col" class="r">Done</th></tr></thead><tbody>${shown.map(a=>`<tr><th scope="row"><button type="button" class="link-btn" data-action="open-supplier" data-supplier="${escAttr(a.company)}">${esc(a.company)}</button>${all?`<div class="sup-sub">${modelChips(a.models,3)}</div>`:""}</th><td><div class="parts-cell">${stackBar({total:a.parts,complete:a.complete,process:a.process,missing:a.missing,rejected:a.rejected},a.company+": ")}<div class="parts-nums"><span class="pc-total num">${a.parts}</span>${partsCounts(a)}</div></div></td><td class="r num"><b>${a.pct}%</b></td></tr>`).join("")}</tbody></table>${agg.length>shown.length?`<p class="muted small more-note">Showing ${shown.length} of ${agg.length}. <button type="button" class="link-btn" data-action="go" data-view="suppliers">Open all in Suppliers</button></p>`:""}</div></div>`;
 }
@@ -2512,7 +2517,7 @@ function renderFollowup(){
 function loadSnapshots(){const a=store.json(KEYS.snaps,[]);return Array.isArray(a)?a:[]}
 function persistSnapshots(arr){return store.set(KEYS.snaps,JSON.stringify(arr.slice(-120)))}
 function todayKey(){return new Date().toISOString().slice(0,10)}     // UTC day key — kept as-is so existing snapshots keep matching
-function pctOf(c){return c&&c.total?Math.round(c.complete/c.total*100):0}
+function pctOf(c){return c&&c.total?Math.round(doneOf(c)/c.total*100):0}
 function buildSnapshotPayload(){
   const overall=counts(visibleRecords()),projects={};
   M.keys().forEach(k=>{projects[k]=counts(M.rows(k))});
@@ -2668,6 +2673,7 @@ function renderSettings(){
       <td><button type="button" class="btn btn-ghost btn-sm" data-action="model-reset" data-model="${escAttr(k)}">Reset</button></td></tr>`}).join("");
   const theme=document.documentElement.getAttribute("data-theme");
   $$("[data-action='theme']").forEach(b=>{const on=b.dataset.mode===theme;b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))});
+  const pw=progressWorking();$$("[data-action='progress-basis']").forEach(b=>{const on=(b.dataset.working==="1")===pw;b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))});
   const ac=$("#chk-auto-refresh");if(ac)ac.checked=!!autoRefreshTimer;
   const od=$("#btn-open-dashboard");if(od)od.disabled=!has;
 }
@@ -2679,11 +2685,12 @@ function modelControlCells(k){
 function setModelMeta(key,patch){
   const meta=loadModelMeta();meta[key]={...(meta[key]||{}),...patch};
   if(!saveModelMeta(meta)){toast("Could not save — browser storage is unavailable.","err");return false}
+  if(window.__imdsPdfSettingsChanged)window.__imdsPdfSettingsChanged();
   buildRegistry(D.records);
   if(F.model!=="ALL"&&!M.isVisible(F.model))F.model="ALL";
   populateFilterOptions();renderAll();return true;
 }
-function resetModelMeta(key){const meta=loadModelMeta();delete meta[key];saveModelMeta(meta);buildRegistry(D.records);populateFilterOptions();renderAll();toast("Reset "+M.label(key)+" to defaults","ok")}
+function resetModelMeta(key){const meta=loadModelMeta();delete meta[key];saveModelMeta(meta);if(window.__imdsPdfSettingsChanged)window.__imdsPdfSettingsChanged();buildRegistry(D.records);populateFilterOptions();renderAll();toast("Reset "+M.label(key)+" to defaults","ok")}
 
 /* ---------------- Theme ---------------- */
 function applyTheme(mode){
@@ -3356,7 +3363,7 @@ function drawProjectPage(doc,project,rows,pageNo,totalPages){
   const rgb=pdfColor(project);
   makePDFHeader(doc,`IMDS Supplier Follow-up · ${M.label(project)}`,`Supplier recap · Submitted / Working / Not Submitted Yet`);
   doc.setFillColor(...rgb);doc.roundedRect(7,31,283,16,2.2,2.2,"F");doc.setTextColor(255,255,255);doc.setFontSize(10.5);doc.setFont(undefined,"bold");doc.text(`${M.label(project)}${pageNo>1?" (continued)":""}`,12,38);doc.setFont(undefined,"normal");doc.setFontSize(6.8);doc.text(`Deadline: ${pdfDeadline(project)}`,12,43);
-  let all=aggregate(rows),tot=all.reduce((n,a)=>n+a.parts,0),sub=all.reduce((n,a)=>n+a.complete,0),wk=all.reduce((n,a)=>n+a.process,0),ns=all.reduce((n,a)=>n+a.open,0),rv=all.reduce((n,a)=>n+a.rejected,0),pct=tot?Math.round(sub/tot*100):0;
+  let all=aggregate(rows),tot=all.reduce((n,a)=>n+a.parts,0),sub=all.reduce((n,a)=>n+a.complete,0),wk=all.reduce((n,a)=>n+a.process,0),ns=all.reduce((n,a)=>n+a.open,0),rv=all.reduce((n,a)=>n+a.rejected,0),pct=tot?Math.round((sub+(progressWorking()?wk:0))/tot*100):0;
   doc.setTextColor(40,40,40);doc.setFontSize(7);doc.setFont(undefined,"bold");doc.text(`Overall ${tot} parts`,11,53);doc.setFont(undefined,"normal");doc.setTextColor(23,117,72);doc.text(`Submitted ${sub}`,49,53);doc.setTextColor(183,118,0);doc.text(`Working ${wk}`,91,53);doc.setTextColor(199,31,50);doc.text(`Not Submitted Yet ${ns}`,126,53);if(rv){doc.setTextColor(36,99,166);doc.text(`Needs Review ${rv}`,163,53)}doc.setTextColor(50,50,50);doc.text(`Progress ${pct}%`,200,53);
   const legendItems=[["Submitted",[23,117,72]],["Working",[183,118,0]],["Action Required",[199,31,50]]];let lx=222;
   doc.setFontSize(6.0);
@@ -3410,9 +3417,13 @@ function exportSupplierXlsx(supplier){
 }
 /* ---- PDF options (persisted): supplier sort, list length, model-page sort ---- */
 const PDF_OPT_KEY="imds-pdf-opts";
+/* Team rule for the progress %: Accepted only, or Accepted + TMMIN Working (Settings → Progress %). Shared with the
+   server through the PDF settings, so the PDFs of automatic e-mails count the same way. */
+function progressWorking(){const o=store.json("imds-progress-basis",{})||{};return o.working===true}
+function doneOf(c){return (c.complete||0)+(progressWorking()?(c.process||0):0)}
 const PDF_SORT_LABEL={outstanding:"most Not Submitted parts",pastdue:"past due first",nodate:"most parts without target date",progress:"lowest progress",deadline:"nearest deadline",name:"supplier name A–Z"};
 function pdfOpts(){const o=store.json(PDF_OPT_KEY,{})||{};return{supplierSort:PDF_SORT_LABEL[o.supplierSort]?o.supplierSort:"outstanding",limit:["10","25","50","all"].includes(o.limit)?o.limit:"25",modelSort:["name","outstanding","progress"].includes(o.modelSort)?o.modelSort:"name"}}
-function setPdfOpt(k,v){const o=pdfOpts();o[k]=v;store.set(PDF_OPT_KEY,JSON.stringify(o))}
+function setPdfOpt(k,v){const o=pdfOpts();o[k]=v;store.set(PDF_OPT_KEY,JSON.stringify(o));if(typeof window!=="undefined"&&window.__imdsPdfSettingsChanged)window.__imdsPdfSettingsChanged()}
 function pdfPrioritySort(sortKey){
   const byName=(a,b)=>a.company.localeCompare(b.company,"en",{sensitivity:"base"});
   const prog=g=>g.total?(g.total-g.missing)/g.total:0,near=g=>Math.min(...Object.keys(g.byProject).map(m=>M.days(m)));
@@ -3481,7 +3492,7 @@ function drawExecutiveSummaryPage(doc){
     const boxW=(W-(cnt-1)*GAP)/cnt,y0=Y0+ri*ROW_STEP;
     for(let c=0;c<cnt;c++,idx++){
       const p=projects[idx],rows=D.records.filter(r=>r.project===p);
-      const all=aggregate(rows),tot=all.reduce((n,a)=>n+a.parts,0),sub=all.reduce((n,a)=>n+a.complete,0),wk=all.reduce((n,a)=>n+a.process,0),ns=all.reduce((n,a)=>n+a.open,0),rv=all.reduce((n,a)=>n+a.rejected,0),pct=tot?Math.round(sub/tot*100):0;
+      const all=aggregate(rows),tot=all.reduce((n,a)=>n+a.parts,0),sub=all.reduce((n,a)=>n+a.complete,0),wk=all.reduce((n,a)=>n+a.process,0),ns=all.reduce((n,a)=>n+a.open,0),rv=all.reduce((n,a)=>n+a.rejected,0),pct=tot?Math.round((sub+(progressWorking()?wk:0))/tot*100):0;
       const bx=7+c*(boxW+GAP),rgb=pdfColor(p),col2=bx+boxW*0.5;
       doc.setFillColor(250,250,251);doc.roundedRect(bx,y0,boxW,CARD_H,2,2,"F");
       doc.setDrawColor(226,228,231);doc.roundedRect(bx,y0,boxW,CARD_H,2,2,"S");
@@ -3710,6 +3721,8 @@ const ACTIONS={
   "plan-model":(el)=>{setFilter({model:el.dataset.model,status:"missing"},{render:false});go("suppliers");renderAll()},
   "model-reset":(el)=>resetModelMeta(el.dataset.model),
   theme:(el)=>{applyTheme(el.dataset.mode)},
+  "progress-basis":(el)=>{const working=el.dataset.working==="1";if(!store.set("imds-progress-basis",JSON.stringify({working}))){toast("Could not save — browser storage is unavailable.","err");return}
+    if(window.__imdsPdfSettingsChanged)window.__imdsPdfSettingsChanged();renderAll();renderSettings();toast(working?"Progress % now counts Accepted + TMMIN Working":"Progress % now counts Accepted only","ok")},
   "toggle-theme":()=>applyTheme(document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark"),
   "toggle-filters":()=>{UI.filtersOpen=!UI.filtersOpen;renderSuppliers()},
   "toggle-nav":()=>{document.body.classList.toggle("nav-open");$("#btn-nav").setAttribute("aria-expanded",String(document.body.classList.contains("nav-open")))},

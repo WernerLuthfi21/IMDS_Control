@@ -11,6 +11,7 @@ import {
   type TrackerDueDates,
   type TrackerPart,
 } from "./shared-master";
+import { progressOf } from "@/lib/followup/pdf-settings";
 import type { MasterContact } from "@/components/tracker/use-shared-master";
 
 applyPlugin(jsPDF);
@@ -20,6 +21,10 @@ type Inputs = {
   refreshedAt: string;
   contacts: MasterContact[];
   fixture: boolean;
+  /** Team rule: progress % also counts TMMIN Working parts. */
+  working?: boolean;
+  /** Team Reports → PDF options (sort, how many suppliers, model order). */
+  opts?: Record<string, string>;
 };
 function reportContext({
   models,
@@ -27,6 +32,8 @@ function reportContext({
   refreshedAt,
   contacts,
   fixture,
+  working,
+  opts,
 }: Inputs) {
   const registry = new Map(
     models.map((m, index) => [
@@ -123,7 +130,7 @@ function reportContext({
         company: s.company,
         open: s.open,
         parts: s.counts.total,
-        pct: s.progress,
+        pct: progressOf(s.counts, working === true),
         pastDue: s.counts.pastDue > 0,
         models: s.models,
       })),
@@ -140,7 +147,8 @@ function reportContext({
     getPromiseISO,
     getPromiseDate: (p: TrackerPart) => localDate(getPromiseISO(p)),
     OPEN: isSupplierAction,
-    store: { json: (key: string) => read(fixture ? key + "-fixture" : key) },
+    // On the server the team's progress rule comes from the shared settings, not from a browser.
+    store: { json: (key: string) => (key === "imds-progress-basis" && working !== undefined ? { working } : key === "imds-pdf-opts" && opts ? opts : read(fixture ? key + "-fixture" : key)) },
   };
 }
 export type ReportContext = ReturnType<typeof reportContext>;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-01 · Tracker PDF settings shared by the team; progress % rule
+
+- Models in the PDF / dashboard, labels, colours and the Reports PDF options (sort, how many suppliers, model order) were kept per browser, so the PDFs drawn by the server for automatic e-mails showed every model. They are now saved for the whole team (`followup_config.pdfSettings`, `/api/imds-master/pdf-settings`), synced both ways on every Tracker page (newest wins), and used by the server for the executive summary and supplier PDFs.
+- New Settings → **Progress %**: *Accepted only* or *Accepted + TMMIN Working*. Applies to every percentage in the Tracker, the Reports PDFs and the PDFs of automatic e-mails.
+
 ## 2026-12-01 · Executive summary e-mail always carries today's numbers
 
 - The recap automation attached the last browser copy of the Executive summary PDF (e.g. made 30 Nov 00:25, sent 1 Dec), so the numbers were stale. The server now draws the PDF at sending time from the live shared master with the Tracker's own renderer (`executiveSummaryPdf`, Jakarta time) and the Tracker's model settings (which models are in the PDF, labels, colours — saved with the browser copy).

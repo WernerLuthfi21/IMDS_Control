@@ -53,6 +53,10 @@ export async function loadContext(db: Db): Promise<Context> {
   return { cfg, dir, due: { models: dueRaw.models || {}, suppliers: dueRaw.suppliers || {} }, lib, rows: await allMasterRows(db) };
 }
 
+/** The team's Tracker PDF settings (shared); before anyone saved them, the model choice of the last browser copy. */
+const pdfTeam = (ctx: Context, browserPrefs?: Record<string, { pdf?: boolean; label?: string; color?: string; dash?: boolean }>) =>
+  ({ models: ctx.cfg.pdfSettings.at ? ctx.cfg.pdfSettings.models : browserPrefs || ctx.cfg.pdfSettings.models, working: ctx.cfg.pdfSettings.working, opts: ctx.cfg.pdfSettings.opts as Record<string, string> });
+
 type Group = { name: string; code: string; email: string; rows: MasterRow[]; parts: RenderPart[] };
 /** Outstanding parts per supplier for an automation (status, models, past due). */
 export function groupParts(a: Automation, rows: MasterRow[], today: string): Group[] {
@@ -102,7 +106,7 @@ export async function buildEmails(ctx: Context, a: Automation, o: BuildOptions) 
     // Tracker's saved model settings), so it always matches today's data. Only if that cannot run here is the last
     // browser copy used — and then never one older than a day.
     const ex = execSummary(lib, o.now), stamp = o.now.toISOString().slice(0, 10);
-    const live = groups.length ? await executiveSummaryPdf(ctx.rows, ctx.due, ex?.prefs || {}, o.now) : null;
+    const live = groups.length ? await executiveSummaryPdf(ctx.rows, ctx.due, pdfTeam(ctx, ex?.prefs), o.now) : null;
     const nowWib = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(o.now) + " WIB";
     const exWhen = ex ? new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(new Date(ex.at)) + " WIB" : "";
     const bytes = live ? live.toString("base64") : ex && ex.ageH <= 24 ? ex.base64 : "";
@@ -127,7 +131,7 @@ export async function buildEmails(ctx: Context, a: Automation, o: BuildOptions) 
       const att: Attachment[] = [];
       const parts = g.rows.map((p) => ({ ...p, submission_plan: p.supplier_promise_date || p.submission_plan }));
       // Same PDF as the Tracker's "Supplier PDF" button, for exactly this supplier.
-      if (a.attachments.pdf) { const pdf = await supplierPdf(g.name, g.code, ctx.rows, ctx.due, o.now, parts); att.push({ name: pdf.name, contentType: "application/pdf", contentBytes: pdf.bytes.toString("base64") }); }
+      if (a.attachments.pdf) { const pdf = await supplierPdf(g.name, g.code, ctx.rows, ctx.due, o.now, parts, pdfTeam(ctx)); att.push({ name: pdf.name, contentType: "application/pdf", contentBytes: pdf.bytes.toString("base64") }); }
       if (a.attachments.xlsx) att.push({ name: stem + ".xlsx", contentType: XLSX_TYPE, contentBytes: (await buildUnsubmittedXlsx(g.name, g.code, parts)).toString("base64") });
       att.push(...libFiles);
       return att;
