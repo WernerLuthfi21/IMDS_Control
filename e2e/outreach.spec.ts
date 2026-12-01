@@ -1,3 +1,4 @@
+import { Workbook } from "exceljs";
 import { expect, test, type Page } from "@playwright/test";
 import { auditContrast } from "./contrast";
 
@@ -394,7 +395,7 @@ for (const theme of ["light", "dark"] as const) test(`Import a list (${theme}): 
 
 test("Import a list from an Excel file", async ({ page }) => {
   const be = stub(); await be.handle(page);
-  const ExcelJS = (await import("exceljs")).default; const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("Targets");
+  const wb = new Workbook(); const ws = wb.addWorksheet("Targets");
   ws.addRow(["Daftar supplier AMEC"]); ws.addRow([]); ws.addRow(["No", "Nama Perusahaan", "Email PIC"]); ws.addRow([1, "PT Synthetic Steel", "budi@steel.example.invalid"]); ws.addRow([2, "PT Synthetic Seals", ""]);
   const buffer = Buffer.from(await wb.xlsx.writeBuffer());
   await page.goto("/follow-up#custom/email/manual");
