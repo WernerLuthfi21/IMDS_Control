@@ -365,3 +365,11 @@ for (const theme of ["light", "dark"] as const) test(`Detailed picker passes the
   await expect(box.getByText("Jl. Sintetis 1, Karawang")).toBeVisible();
   expect(await auditContrast(page), "picker").toEqual([]);
 });
+
+test("WhatsApp sender: a refused connection says why and what to do", async ({ page }) => {
+  await page.route("**/api/comm", (r) => r.fulfill({ json: { role: "admin", provider: { mode: "relay", relays: [{ id: "r1", name: "WA Relay", createdAt: "2026-12-01T00:00:00Z", lastSeen: new Date().toISOString(), connected: false, number: "", sentToday: 0, dailyCap: 40, version: "2.2.0", qr: null, state: "error:440 other copy", host: "PC-SYN" }] }, campaigns: [], jobs: [] } }));
+  await page.goto("/follow-up#custom/whatsapp/auto");
+  await expect(page.getByRole("status").filter({ hasText: "open in another relay window or PC" })).toBeVisible();
+  await expect(page.getByText(/Only one copy may use this WhatsApp link/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show a new QR" }).first()).toBeVisible();
+});

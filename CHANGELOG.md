@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-01 · WA Relay 2.2.0: stable QR after logout
+
+- Fix: after a logout or "Show a new QR" the bot could run two WhatsApp connections at once (the logout's own close event started a second one), which replaced each other so no QR settled ("Bot running — connecting…" forever). Now exactly one connection: older sockets are ignored and only one reconnect is ever pending; "Show a new QR" no longer waits on a logout that never answers.
+- Half-finished links are started from scratch after two failed tries; growing pause (5 s → 60 s) instead of a fixed 10 s; an expired QR shows a new one at once.
+- One bot per PC (lock file): a second window says so and waits instead of fighting over the link.
+- The web app shows why WhatsApp refused (link open elsewhere 440, number refused 403, other codes) and what to do. Running 2.1 bots update themselves.
+
 ## 2026-12-01 · Supplier database: full detail in the Directory and in Pick from database
 
 - Fix: Directory import dropped e-mail addresses written as Excel links (mailto:) — most IMDS PIC e-mails were lost. Hyperlink, rich-text and date cells now keep their text.
