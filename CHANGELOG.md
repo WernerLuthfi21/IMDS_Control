@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-01 · Import list: backup contacts by name, every number checked before it is added
+
+- Backup columns ("WA cadangan", "Email cadangan", "Cadangan (jabatan)", "… backup", "… 2") belong to the backup person: the backup number is no longer listed under the main contact's name. A backup known only by position is greeted as the supplier, with the position shown. Option *Backup contacts too*.
+- The preview is grouped by supplier (in list order), one line per number with its person; the same number twice is listed once.
+- Every number is checked (`lib/comm/address-check.ts`): "0812…" / "+62 812…" OK; "812…" (Excel dropped the 0) and "+62 0812…" are fixed and shown as fixed; "+812…" (Indonesian or a foreign code?), landlines, wrong lengths and numbers without a country code wait for a check: correct it in the table or tick *Number is right*. Wrong numbers are never added. E-mails are cleaned (mailto:, trailing dot, case) and likely typos (gmial, .con) flagged. *Show only fixed / to check / not found* lists just those.
+- Typed recipients: a number without its leading 0 ("812…") now becomes +62 812… instead of an invalid +812….
+
 ## 2026-12-01 · Follow-up: import a recipient list from Excel / CSV / pasted rows
 
 - Custom e-mail and WhatsApp have **Import list (Excel / CSV)**: drop an .xlsx / .csv / .txt or paste rows copied from Excel. The header row is found by itself (titles may sit below a banner), columns are recognised by title or content (supplier, name, position, e-mail, phone, extra columns become {fields}), and each can be changed.
