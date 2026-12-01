@@ -445,3 +445,30 @@ test("legacy Tracker: Follow-up is the same hub (one system), with the Tracker's
   const h = await page.locator("#fu-embed").evaluate((el) => (el as HTMLIFrameElement).getBoundingClientRect().height);
   expect(h).toBeGreaterThan(400);
 });
+
+for (const theme of ["light", "dark"] as const) test(`Tracker PDF settings (${theme}): team progress rule and model choice come from the server; changes are saved for the team`, async ({ page, context }) => {
+  await serveLegacyFixture(context);
+  await context.addInitScript(t => { localStorage.setItem("imds-theme", t); localStorage.setItem("imds-tracker-theme", t); }, theme);
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme }); // no mid-transition colours in the audit
+  const puts: unknown[] = [];
+  // The team's saved settings: count TMMIN Working too.
+  await context.route("**/api/imds-master/pdf-settings", async route => {
+    if (route.request().method() === "PUT") { puts.push(route.request().postDataJSON()); return route.fulfill({ json: { settings: { ...route.request().postDataJSON(), at: "2099-01-01T00:00:00Z" } } }); }
+    return route.fulfill({ json: { settings: { models: {}, working: true, opts: {}, at: "2026-12-01T07:00:00Z", by: "werner" } } });
+  });
+  await page.goto("/imds-tracker#overview");
+  await expect(page.locator(".kpi-value").first()).not.toHaveText("57%"); // Accepted + Working counted
+  const withWorking = await page.locator(".kpi-value").first().textContent();
+  await page.goto("/imds-tracker#settings");
+  const onlyAccepted = page.getByRole("button", { name: "Accepted only" });
+  await expect(page.getByRole("button", { name: "Accepted + TMMIN Working" })).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(400);
+  expect(await auditContrast(page)).toEqual([]);
+  await onlyAccepted.click();
+  await expect(onlyAccepted).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => puts.length).toBeGreaterThan(0);
+  expect(puts.at(-1)).toMatchObject({ working: false });
+  await page.goto("/imds-tracker#overview");
+  await expect(page.locator(".kpi-value").first()).toHaveText("57%");
+  expect(withWorking).not.toBe("57%");
+});

@@ -1,6 +1,7 @@
 // Pure rules for the Tracker e-mail center: the three message kinds, their templates and the mandatory CC.
 // No I/O so everything here is unit-tested. Rendering happens in the browser (it knows model deadlines and the Directory);
 // the server only enforces the CC rules, builds attachments and sends.
+import { sanitizePdfSettings, type PdfSettings } from "./pdf-settings";
 import { emailsOf } from "./recipients";
 import { cleanTeam, moveEmail, TEAM } from "./team";
 import { sanitizeAutomations, type Automation } from "./schedule";
@@ -34,6 +35,8 @@ export type FollowupConfig = {
   font: { family: string; sizePt: number };
   /** Automatic follow-ups (Follow-up → Automatic; see lib/followup/schedule.ts). None by default. */
   automations: Automation[];
+  /** Tracker PDF settings shared by the team (models in the PDF, progress rule). */
+  pdfSettings: PdfSettings;
 };
 
 export const FONT_FAMILIES = ["Calibri", "Arial", "Segoe UI", "Verdana", "Tahoma", "Aptos", "Times New Roman"] as const;
@@ -132,7 +135,8 @@ export const DEFAULT_CONFIG: FollowupConfig = {
   senderNames: DEFAULT_SENDER_NAMES,
   senderFooters: {},
   font: DEFAULT_FONT,
-  automations: []
+  automations: [],
+  pdfSettings: { models: {}, working: false, opts: {}, at: "", by: "" }
 };
 
 const text = (v: unknown, max: number) => String(v ?? "").replace(/\r\n/g, "\n").slice(0, max);
@@ -180,7 +184,8 @@ export function sanitizeConfig(input: unknown): FollowupConfig {
     senderNames: cleanNames(src.senderNames),
     senderFooters: cleanNames(src.senderFooters, {}, 1000),
     font: cleanFont(src.font),
-    automations: sanitizeAutomations(src.automations, src.schedule)
+    automations: sanitizeAutomations(src.automations, src.schedule),
+    pdfSettings: sanitizePdfSettings(src.pdfSettings)
   };
 }
 

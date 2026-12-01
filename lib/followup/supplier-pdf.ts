@@ -18,17 +18,18 @@ function inJakarta<T>(fn: () => T): T {
 /** The file name the Tracker button uses: IMDS_<SUPPLIER>.pdf */
 export const supplierPdfName = (supplier: string) => "IMDS_" + supplier.replace(/[^a-z0-9]+/gi, "_") + ".pdf";
 
+export type PdfTeamSettings = { models?: ModelPreferences; working?: boolean; opts?: Record<string, string> };
 export async function supplierPdf(supplier: string, code: string, allRows: readonly MasterRow[], due: Due, now = new Date(),
-  fallbackParts?: Parameters<typeof buildSupplierReportPdf>[2]): Promise<SupplierPdf> {
+  fallbackParts?: Parameters<typeof buildSupplierReportPdf>[2], settings: PdfTeamSettings = {}): Promise<SupplierPdf> {
   const rows = allRows.filter((r) => trackerCell(r.company_name).toUpperCase() === supplier.trim().toUpperCase());
   try {
     const { trackerPdf } = await import("@/lib/tracker/pdf-export");
     const bytes = inJakarta(() => {
       const dataset = buildTrackerDataset(rows, now);
       const dueDates: TrackerDueDates = { models: due.models || {}, suppliers: due.suppliers || {}, version: 0 };
-      const models = buildModelRegistry(dataset.active, {}, dueDates, now);
+      const models = buildModelRegistry(dataset.active, settings.models || {}, dueDates, now);
       const pic = rows.map((r) => trackerCell(r.main_pic_email)).find((e) => e && e !== "0") || "";
-      const { doc } = trackerPdf({ models, due: dueDates, refreshedAt: now.toISOString(), contacts: [{ company: supplier, pic, cc: "", spv: "", note: "" }], fixture: false }, supplier);
+      const { doc } = trackerPdf({ models, due: dueDates, refreshedAt: now.toISOString(), contacts: [{ company: supplier, pic, cc: "", spv: "", note: "" }], fixture: false, working: settings.working === true, opts: settings.opts }, supplier);
       return Buffer.from(doc.output("arraybuffer"));
     });
     if (bytes.length > 100 && bytes.subarray(0, 4).toString("latin1") === "%PDF") return { name: supplierPdfName(supplier), bytes, layout: "tracker" };
@@ -42,14 +43,14 @@ export async function supplierPdf(supplier: string, code: string, allRows: reado
  * button), so a summary e-mail never carries yesterday's numbers. `prefs` = the Tracker's model settings (which models
  * are in the PDF, labels, colours) saved with the last browser copy. null when the renderer cannot run here.
  */
-export async function executiveSummaryPdf(allRows: readonly MasterRow[], due: Due, prefs: ModelPreferences = {}, now = new Date()): Promise<Buffer | null> {
+export async function executiveSummaryPdf(allRows: readonly MasterRow[], due: Due, settings: PdfTeamSettings = {}, now = new Date()): Promise<Buffer | null> {
   try {
     const { trackerPdf } = await import("@/lib/tracker/pdf-export");
     const bytes = inJakarta(() => {
       const dataset = buildTrackerDataset(allRows, now);
       const dueDates: TrackerDueDates = { models: due.models || {}, suppliers: due.suppliers || {}, version: Object.keys(due.models || {}).length || Object.keys(due.suppliers || {}).length ? 1 : 0 };
-      const models = buildModelRegistry(dataset.active, prefs, dueDates, now);
-      const { doc } = trackerPdf({ models, due: dueDates, refreshedAt: now.toISOString(), contacts: [], fixture: false });
+      const models = buildModelRegistry(dataset.active, settings.models || {}, dueDates, now);
+      const { doc } = trackerPdf({ models, due: dueDates, refreshedAt: now.toISOString(), contacts: [], fixture: false, working: settings.working === true, opts: settings.opts });
       return Buffer.from(doc.output("arraybuffer"));
     });
     return bytes.length > 100 && bytes.subarray(0, 4).toString("latin1") === "%PDF" ? bytes : null;

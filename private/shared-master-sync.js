@@ -1631,6 +1631,61 @@
     } catch (e) { console.warn("Executive summary PDF not saved:", e.message); return false; }
     finally { execBusy = false; }
   }
+  // ---- Tracker PDF settings shared by the team: models in the PDF / dashboard, labels, colours, progress rule ----
+  // Kept in followup_config.pdfSettings. The newest save wins on every PC; the server draws the PDFs of automatic
+  // e-mails with the same settings.
+  var pdfPushTimer = null;
+  function readJson(k) { try { return JSON.parse(window.localStorage.getItem(k) || "{}") || {}; } catch (e) { return {}; } }
+  function localPdfSettings() {
+    var meta = readJson("imds-model-meta"), models = {};
+    Object.keys(meta).forEach(function (k) {
+      var m = meta[k] || {}, p = {};
+      if (typeof m.pdf === "boolean") p.pdf = m.pdf;
+      if (typeof m.dash === "boolean") p.dash = m.dash;
+      if (m.label) p.label = String(m.label);
+      if (m.color) p.color = String(m.color);
+      if (Object.keys(p).length) models[k] = p;
+    });
+    return { models: models, working: readJson("imds-progress-basis").working === true, opts: readJson("imds-pdf-opts") };
+  }
+  function applyPdfSettings(s) {
+    var meta = readJson("imds-model-meta");
+    Object.keys(meta).forEach(function (k) { ["pdf", "dash", "label", "color"].forEach(function (f) { if (meta[k]) delete meta[k][f]; }); });
+    Object.keys(s.models || {}).forEach(function (k) { meta[k] = Object.assign(meta[k] || {}, s.models[k]); });
+    try {
+      window.localStorage.setItem("imds-model-meta", JSON.stringify(meta));
+      window.localStorage.setItem("imds-progress-basis", JSON.stringify({ working: s.working === true }));
+      if (s.opts && Object.keys(s.opts).length) window.localStorage.setItem("imds-pdf-opts", JSON.stringify(Object.assign(readJson("imds-pdf-opts"), s.opts)));
+      window.localStorage.setItem("imds-pdf-settings-at", s.at || "");
+    } catch (e) { return; }
+    try {
+      if (typeof buildRegistry === "function" && D.records && D.records.length) { buildRegistry(D.records); if (typeof populateFilterOptions === "function") populateFilterOptions(); renderAll(); }
+      if (typeof renderSettings === "function") renderSettings();
+    } catch (e) { /* page still loading: it reads the saved settings when it draws */ }
+  }
+  async function pullPdfSettings() {
+    try {
+      var r = await api("/api/imds-master/pdf-settings"), s = r.settings || {}, mine = lsGet("imds-pdf-settings-at") || "";
+      if (s.at && s.at > mine) applyPdfSettings(s);
+      else if (!s.at && Object.keys(localPdfSettings().models).length) pushPdfSettings(true); // first to share them
+    } catch (e) { /* offline: keep the browser copy */ }
+  }
+  function pushPdfSettings(quiet) {
+    if (pdfPushTimer) window.clearTimeout(pdfPushTimer);
+    pdfPushTimer = window.setTimeout(async function () {
+      try {
+        var r = await api("/api/imds-master/pdf-settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(localPdfSettings()) });
+        lsSet("imds-pdf-settings-at", (r.settings && r.settings.at) || "");
+        if (!quiet) try { toast("PDF settings saved for the whole team", "ok"); } catch (e) { /* no toast */ }
+        if (typeof publishExecSummary === "function") publishExecSummary(true);
+      } catch (e) { if (!quiet) try { toast("PDF settings kept on this PC only: " + e.message, "err"); } catch (x) { /* no toast */ } }
+    }, 700);
+  }
+  window.__imdsPdfSettingsChanged = function () { pushPdfSettings(false); };
+  window.setTimeout(pullPdfSettings, 800);
+  window.setInterval(pullPdfSettings, 5 * 60000);
+  window.addEventListener("focus", function () { pullPdfSettings(); });
+
   function execText() {
     if (!LIB.exec) return "not made yet — it is made from the data on screen when this page is open";
     var t = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Jakarta" }).format(new Date(LIB.exec.at)) + " WIB";

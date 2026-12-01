@@ -33,8 +33,22 @@ describe("executive summary PDF is drawn from the live master at send time", () 
       { id: "1", company_name: "PT ONLY A", project: "737D", part_no: "A-1", imds_status: "" },
       { id: "2", company_name: "PT ONLY B", project: "999X", part_no: "B-1", imds_status: "" },
     ];
-    const text = (await executiveSummaryPdf(rows, { models: {}, suppliers: {} }, { "999X": { pdf: false } }, new Date("2026-12-01T02:00:00Z")))!.toString("latin1");
+    const text = (await executiveSummaryPdf(rows, { models: {}, suppliers: {} }, { models: { "999X": { pdf: false } } }, new Date("2026-12-01T02:00:00Z")))!.toString("latin1");
     expect(text).toContain("PT ONLY A"); expect(text).not.toContain("PT ONLY B");
+  });
+  it("progress % follows the team rule: Accepted only, or Accepted + TMMIN Working", async () => {
+    const { executiveSummaryPdf } = await import("@/lib/followup/supplier-pdf");
+    const rows = [
+      { id: "1", company_name: "PT RULE", project: "737D", part_no: "R-1", imds_status: "Accepted" },
+      { id: "2", company_name: "PT RULE", project: "737D", part_no: "R-2", imds_status: "Working" },
+      { id: "3", company_name: "PT RULE", project: "737D", part_no: "R-3", imds_status: "" },
+      { id: "4", company_name: "PT RULE", project: "737D", part_no: "R-4", imds_status: "" },
+    ];
+    const at = new Date("2026-12-01T02:00:00Z"), due = { models: {}, suppliers: {} };
+    const only = (await executiveSummaryPdf(rows, due, { working: false }, at))!.toString("latin1");
+    const both = (await executiveSummaryPdf(rows, due, { working: true }, at))!.toString("latin1");
+    expect(only).toMatch(/\(25%\)/); expect(only).not.toMatch(/\(50%\)/);
+    expect(both).toMatch(/\(50%\)/);
   });
 
   it("the recap automation attaches the live drawing, not the stale browser copy", async () => {

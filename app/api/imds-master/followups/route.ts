@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
     // No copy from the browser: the server draws the same Tracker supplier PDF from the shared master.
     const { data: supRows } = await supabase.from("imds_master_parts").select(MASTER_COLS).ilike("company_name", supplierName.replace(/[%_]/g, "\\$&")).limit(5000);
     const { data: dueRow } = await supabase.from("imds_tracker_settings").select("value").eq("key", "due_dates").maybeSingle();
-    const pdf = await supplierPdf(supplierName, supplierCode, (supRows || []) as unknown as MasterRow[], (dueRow?.value || {}) as { models?: Record<string, string>; suppliers?: Record<string, string> }, new Date(), parts as never);
+    const pdf = await supplierPdf(supplierName, supplierCode, (supRows || []) as unknown as MasterRow[], (dueRow?.value || {}) as { models?: Record<string, string>; suppliers?: Record<string, string> }, new Date(), parts as never, { models: config.pdfSettings.models, working: config.pdfSettings.working, opts: config.pdfSettings.opts as Record<string, string> });
     attachments.push({ name: pdf.name, contentType: "application/pdf", contentBytes: pdf.bytes.toString("base64") });
   }
   if (wantXlsx && parts.length) attachments.push({ name: `${stem}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBytes: (await buildUnsubmittedXlsx(recap ? "ALL SUPPLIERS" : supplierName, supplierCode, parts)).toString("base64") });
