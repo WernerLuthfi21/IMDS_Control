@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import os from "node:os";
-const VERSION = "2.2.0";
+const VERSION = "2.3.0";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -89,21 +89,40 @@ const timeout = (p, ms) => Promise.race([p, sleep(ms)]);
 function closeSocket() { const old = sock; sock = null; gen++; try { old?.end?.(undefined); } catch { /* closed */ } }
 function scheduleConnect(ms) { if (retry) clearTimeout(retry); retry = setTimeout(() => { retry = null; void connect().catch((e) => { log("connect:", e?.message || e); scheduleConnect(30_000); }); }, ms); }
 const registered = () => { try { return JSON.parse(fs.readFileSync(path.join(authDir, "creds.json"), "utf8")).registered === true; } catch { return false; } };
+// Since 2026 WhatsApp refuses new links that announce themselves as a plain web client (Platform.WEB): the socket
+// closes with 405 "Connection Failure" before any QR. Announce the macOS desktop app instead, as other Baileys users
+// do. The installed library is patched on disk once (idempotent), before it is loaded, so no reinstall is needed.
+function patchBaileys() {
+  try {
+    const f = path.join(path.dirname(require.resolve("baileys/package.json")), "lib", "Utils", "validate-connection.js");
+    const src = fs.readFileSync(f, "utf8");
+    if (src.includes("UserAgent.Platform.WEB,")) { fs.writeFileSync(f, src.replace("UserAgent.Platform.WEB,", "UserAgent.Platform.MACOS,")); log("WhatsApp client type updated (fixes 405 Connection Failure)."); }
+  } catch (e) { log("could not update the WhatsApp client type:", e.message); }
+}
+// WhatsApp also refuses old client versions. Use the newest of: the version Baileys fetches, the one it ships with,
+// and a known-good one.
+const KNOWN_GOOD = [2, 3000, 1044015310];
+const newest = (...vs) => vs.filter((v) => Array.isArray(v) && v.length === 3).sort((a, b) => b[0] - a[0] || b[1] - a[1] || b[2] - a[2])[0];
+let patched = false;
 async function connect() {
   if (DRY) { connected = true; relayState = "connected"; myNumber = "62800000000"; sock = fakeSocket(); log("DRY RUN: nothing is sent to WhatsApp."); return; }
   closeSocket();
   const my = gen;
+  if (!patched) { patchBaileys(); patched = true; }
   const B = require("baileys"), makeWASocket = B.default || B.makeWASocket;
   const { state: auth, saveCreds } = await B.useMultiFileAuthState(authDir);
-  const { version } = await timeout(B.fetchLatestBaileysVersion(), 10_000).then((v) => v || {}).catch(() => ({}));
+  const fetched = await timeout(B.fetchLatestBaileysVersion(), 10_000).then((v) => v?.version).catch(() => undefined);
+  let shipped; try { shipped = JSON.parse(fs.readFileSync(path.join(path.dirname(require.resolve("baileys/package.json")), "lib", "Defaults", "baileys-version.json"), "utf8")).version; } catch { shipped = undefined; }
+  const version = newest(fetched, shipped, KNOWN_GOOD);
   if (my !== gen) return; // a newer connect() started meanwhile
-  const s = makeWASocket({ auth, version, browser: B.Browsers.windows("IMDS Relay"), printQRInTerminal: false, markOnlineOnConnect: false, syncFullHistory: false, logger: require("pino")({ level: "fatal" }) });
+  const s = makeWASocket({ auth, version, browser: B.Browsers.macOS("Desktop"), printQRInTerminal: false, markOnlineOnConnect: false, syncFullHistory: false, logger: require("pino")({ level: "fatal" }) });
   sock = s;
+  let sawQr = false; // a 408 only means "QR expired" when a QR was really shown; otherwise it is a network problem
   s.ev.on("creds.update", saveCreds);
   s.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
     if (my !== gen) return; // an old socket
     if (qr) {
-      relayState = "qr"; fails = 0;
+      relayState = "qr"; fails = 0; sawQr = true;
       log("Scan the QR shown in the web app (Follow-up & Campaigns → WhatsApp → Automate) or this one: WhatsApp → Linked devices → Link a device.");
       require("qrcode-terminal").generate(qr, { small: true });
       api("qr", { qr }).catch((e) => log("qr:", e.message));
@@ -118,7 +137,7 @@ async function connect() {
         relayState = "logged_out"; myNumber = ""; log("WhatsApp is not linked any more. A new QR appears in the web app in a few seconds."); resetAuth(); void beat(); scheduleConnect(3_000); return;
       }
       if (code === R.restartRequired) { relayState = "connecting"; log("Linked. Finishing the connection…"); scheduleConnect(1_000); return; }
-      if (code === R.timedOut && !registered()) { relayState = "qr"; log("The QR was not scanned in time. Showing a new one…"); scheduleConnect(2_000); return; }
+      if (code === R.timedOut && !registered() && sawQr) { relayState = "qr"; log("The QR was not scanned in time. Showing a new one…"); scheduleConnect(2_000); return; }
       fails++;
       if (code === R.connectionReplaced) { relayState = "error:440 other copy"; log("WhatsApp says this link is open somewhere else (another relay window or PC with the same link). Close the other one; retrying in 60 s."); scheduleConnect(60_000); return; }
       if (code === R.forbidden) { relayState = "error:403 blocked"; log("WhatsApp refused this number (403). Check the phone: the number may be restricted. Retrying in 5 minutes."); scheduleConnect(300_000); return; }
