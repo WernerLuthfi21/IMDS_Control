@@ -373,3 +373,36 @@ test("WhatsApp sender: a refused connection says why and what to do", async ({ p
   await expect(page.getByText(/Only one copy may use this WhatsApp link/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Show a new QR" }).first()).toBeVisible();
 });
+
+for (const theme of ["light", "dark"] as const) test(`Import a list (${theme}): pasted rows with and without numbers; supplier-only rows come from the database`, async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  await page.addInitScript((t) => { try { localStorage.setItem("imds-theme", t); } catch { /* blocked */ } }, theme);
+  await page.goto("/follow-up#custom/whatsapp/manual");
+  await page.getByRole("button", { name: "Import list (Excel / CSV)" }).click();
+  const box = page.getByRole("dialog", { name: "Import a list" });
+  await box.getByLabel(/Or paste rows/).fill("Supplier\tPIC\tNo WA\nPT Synthetic Steel\tBudi\t0813 0000 0999\nPT Synthetic Seals\t\t\nUnknown Maker\t\t");
+  await box.getByRole("button", { name: "Read pasted rows" }).click();
+  await expect(box.getByRole("status")).toContainText("1 from the list");
+  await expect(box.getByRole("status")).toContainText("1 from the database");
+  await expect(box.getByRole("status")).toContainText("1 not found");
+  await expect(box.getByLabel("Column No WA")).toHaveValue("phone");
+  expect(await auditContrast(page), "import").toEqual([]);
+  await box.getByRole("button", { name: "Add 2 recipients" }).click();
+  const list = page.getByRole("list", { name: "Picked recipients" });
+  await expect(list).toContainText("Budi"); await expect(list).toContainText("Rina");
+});
+
+test("Import a list from an Excel file", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  const ExcelJS = (await import("exceljs")).default; const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet("Targets");
+  ws.addRow(["Daftar supplier AMEC"]); ws.addRow([]); ws.addRow(["No", "Nama Perusahaan", "Email PIC"]); ws.addRow([1, "PT Synthetic Steel", "budi@steel.example.invalid"]); ws.addRow([2, "PT Synthetic Seals", ""]);
+  const buffer = Buffer.from(await wb.xlsx.writeBuffer());
+  await page.goto("/follow-up#custom/email/manual");
+  await page.getByRole("button", { name: "Import list (Excel / CSV)" }).click();
+  const box = page.getByRole("dialog", { name: "Import a list" });
+  await box.getByLabel("Import file").setInputFiles({ name: "targets.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer });
+  await expect(box.getByRole("status")).toContainText("1 from the list");
+  await expect(box.getByRole("status")).toContainText("1 from the database");
+  await box.getByRole("button", { name: "Add 2 recipients" }).click();
+  await expect(page.getByRole("list", { name: "Picked recipients" })).toContainText("rina@seals.example.invalid");
+});

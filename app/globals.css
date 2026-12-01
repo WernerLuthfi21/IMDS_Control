@@ -2215,3 +2215,14 @@ a[aria-disabled=true]{opacity:.45;pointer-events:none}
 .trk-copy{white-space:nowrap}
 .trk-copy-row{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:var(--text-sm);color:var(--muted)}
 .trk-copy-all{margin:8px 0 0}
+/* Import a list */
+.ob-import-in{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr) auto;gap:10px;align-items:end}
+.ob-import-file{position:relative;display:flex;align-items:center;justify-content:center;min-height:96px;padding:12px;text-align:center;border:1.5px dashed var(--line-strong);border-radius:var(--ob-r-sm);background:var(--surface-2);color:var(--ink);cursor:pointer;font-size:var(--text-sm)}
+.ob-import-file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.ob-import-file:hover{border-color:var(--accent)}
+.ob-import-cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.ob-import-cols .ob-field>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-xs);color:var(--muted)}
+.ob-import-sum{margin:0;font-size:var(--text-sm);color:var(--ink)}
+.ob-import-table{max-height:320px;overflow:auto}
+.ob-row-missing td{color:var(--muted)}
+@media(max-width:700px){.ob-import-in{grid-template-columns:1fr}}

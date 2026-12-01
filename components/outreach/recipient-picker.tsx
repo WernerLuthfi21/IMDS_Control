@@ -4,6 +4,7 @@
 // contacts — every number and e-mail in a cell), TMMIN PUD buyers, the supplier PIC e-mails used by Judgement, the
 // IMDS-outstanding and Judgement follow-up lists (with their {fields}) and everyone messaged before.
 // Simple first (search · supplier · role), details on demand (type, area, HQ country, buyer, WA community, addresses).
+import { ImportList } from "./import-list";
 import { useEffect, useMemo, useState } from "react";
 import { Building2, ChevronDown, Database, Search, Users, X } from "lucide-react";
 import { BUILTIN_BUYERS, COMPANY_INFO, PERSON_TITLES, phonesIn, type Directory } from "@/lib/followup/directory";
@@ -22,6 +23,11 @@ const GROUPS: [string, string][] = [["pic", "IMDS PIC / engineer"], ["staff", "M
 const emailsIn = (s: unknown) => String(s || "").split(/[;,\s]+/).filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
 
 let cache: Promise<Person[]> | null = null;
+/** Every known address for a channel (one entry per number / e-mail), for matching imported lists by supplier. */
+export async function knownContacts(channel: Channel): Promise<import("@/lib/outreach/import-list").Known[]> {
+  const people = await loadPeople();
+  return people.flatMap((p) => (channel === "email" ? p.emails : p.phones.map((x) => x.number)).map((a) => ({ name: p.name, company: p.company, role: p.role, group: p.group, address: normalizeAddress(channel, a) || "", values: p.values })).filter((k) => k.address));
+}
 /** One load per page view; every picker on the page shares it. */
 function loadPeople(): Promise<Person[]> {
   if (cache) return cache;
@@ -110,6 +116,7 @@ export function RecipientPicker({ channel, value, onChange }: { channel: Channel
   return <div className="ob-picker">
     <div className="ob-row">
       <button type="button" className="ob-btn ob-btn-manual" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Database size={14} aria-hidden="true"/>Pick from database</button>
+      <ImportList channel={channel} onAdd={(list) => { const seen = new Set(value.map((v) => v.address)); onChange([...value, ...list.filter((r) => !seen.has(r.address) && seen.add(r.address))]); }}/>
       {value.length > 0 && <button type="button" className="btn btn-sm" onClick={() => onChange([])}>Clear {value.length}</button>}
     </div>
     {value.length > 0 && <ul className="ob-files" aria-label="Picked recipients">{value.map((v) => <li key={v.address}><span>{v.name}{v.values?.supplier ? " · " + v.values.supplier : ""}</span><small>{channel === "email" ? v.address : "+" + v.address}</small>
