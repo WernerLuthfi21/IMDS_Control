@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-01 · WhatsApp blast reliable: no stuck messages, photos as photos, drag & drop, cancel / delete work, max 60/day
+
+- Cause of "test sends, blast does not": the relay's claim answer carried the attachments inline (base64), over Vercel's answer limit, so the claim timed out (HTTP 504) after the message was already marked as handed off; it then sat as "waiting" and later "unknown", never sent. WA Relay 2.4.0 (protocol 2, self-updates): the claim carries only file names, the bot downloads files in ~2.5 MB chunks (`file`), and confirms right before pressing send (`sending`). A message picked up but not confirmed within 5 minutes goes back to the queue (`lib/comm/relay-queue.ts`); nothing is lost and nothing is sent twice. No schema change.
+- Photos (PNG / JPG) are sent as photos in the chat; other files as documents.
+- One message at a time, at most 60 per day per number (sender settings capped at 60; default 60). Over the limit only Tests go; blasts wait for the next day.
+- Cancel also stops messages picked up but not yet sent; Delete on a waiting send = cancel + delete with its log; Clear history still keeps sends with waiting messages. **Send again** (History) re-queues WhatsApp messages the sender never confirmed and for which no send attempt was ever recorded.
+- Drag & drop of attachments works again: the page-wide drop guard blocked drops on the Follow-up drop zones (they now carry `data-dropzone`).
+- Relay log: a slow web answer is explained in plain words instead of "claim: claim: HTTP 504".
+
 ## 2026-12-01 · Import list: backup contacts by name, every number checked before it is added
 
 - Backup columns ("WA cadangan", "Email cadangan", "Cadangan (jabatan)", "… backup", "… 2") belong to the backup person: the backup number is no longer listed under the main contact's name. A backup known only by position is greeted as the supplier, with the position shown. Option *Backup contacts too*.

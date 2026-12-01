@@ -293,6 +293,7 @@ function whyWaiting(c: CommCampaign, jobs: JobRow[], data: CommData | null): { t
   if (live.lastSeen && Date.now() - Date.parse(live.lastSeen) > 12 * 60_000) return { tone: "warn", text: `The sender PC last reported ${ago(live.lastSeen)} ago. Is the PC on and online, and the bot window open?` };
   if (live.outdated) return { tone: "warn", text: "The bot on the PC is the old version: it only sends 08:00–17:00 and ignores “send right away”. Click “Download the update” in step 1 and run it on that PC (WhatsApp stays linked)." };
   if (live.settings && live.sentToday >= live.settings.dailyCap) return { tone: "warn", text: `Today's limit of the sender is reached (${live.sentToday}/${live.settings.dailyCap}). It continues tomorrow; tests still go.` };
+  if (jobs.some((j) => j.status === "handed_off")) return { tone: "info", text: reason || "Being sent now, one at a time with a pause." };
   return { tone: "info", text: reason || "Queued. The sender picks it up within a minute, one message at a time with a pause." };
 }
 
@@ -312,6 +313,7 @@ export function Automations({ data, reload, scope, channel, onEdit }: { data: Co
     if (busy) return; setBusy(key); setNote(null);
     try { const j = await commCall<Record<string, number>>(body); setNote({ k: "ok", t: msg(j) }); await reload(); } catch (e) { setNote({ k: "err", t: (e as Error).message }); } finally { setBusy(""); }
   }
+  const deleted = (j: Record<string, number>) => (j.deleted ? `Deleted with its log${j.cancelled ? `; ${j.cancelled} message(s) not sent were cancelled` : ""}.` : "Not deleted: a message is being sent this very moment. Try again in a minute.");
   if (data?.tableMissing) return <p className="ob-note ob-note-err">Run the communication migrations in Supabase first (PANDUAN 6g).</p>;
   const tally = (c: CommCampaign) => <span className="ob-tally"><span title="Sent / handed off">✓ {n(c.id, SENT)}</span><span title="Waiting">⏳ {n(c.id, WAIT)}</span><span title="Failed, skipped or cancelled">✕ {n(c.id, BAD)}</span></span>;
   const who = (c: CommCampaign) => (c.audience.source ? (c.audience.source === "imds" ? "IMDS outstanding (live)" : "Judgement follow-up (live)") : c.audience.contactIds.length + " recipient(s)");
@@ -330,15 +332,17 @@ export function Automations({ data, reload, scope, channel, onEdit }: { data: Co
     <h4>Waiting to be sent <span className="ob-count">{waiting.length}</span></h4>
     {!waiting.length ? <p className="ob-hint">Nothing waiting.</p> : <ul>{waiting.map((c) => { const w = whyWaiting(c, jobsOf(c.id).filter((j) => WAIT.includes(j.status)), data); return <li key={c.id}>
       <div><b>{c.name}</b><span className="ob-hint">{describeWhen(c)} · {who(c)}</span><span className={"ob-why ob-why-" + w.tone}>{w.text}</span></div>{tally(c)}
-      <button type="button" className="btn btn-sm ob-danger" disabled={busy === "c" + c.id} onClick={() => void act({ action: "cancel-send", id: c.id }, (j) => `Cancelled ${j.cancelled} waiting message(s).`, "c" + c.id)}>Cancel</button>{details(c)}</li>; })}</ul>}
+      <button type="button" className="btn btn-sm ob-danger" disabled={!!busy} onClick={() => { if (window.confirm(`Cancel “${c.name}”? Messages not sent yet are not sent; it moves to History.`)) void act({ action: "cancel-send", id: c.id }, (j) => `Cancelled ${j.cancelled} waiting message(s). Messages already sent stay sent.`, "c" + c.id); }}>Cancel</button>
+      <button type="button" className="btn btn-sm ob-danger" disabled={!!busy} onClick={() => { if (window.confirm(`Cancel and delete “${c.name}” with its log? Messages already sent stay sent.`)) void act({ action: "delete-sends", ids: [c.id] }, deleted, "d" + c.id); }}>Delete</button>{details(c)}</li>; })}</ul>}
     <div className="ob-row ob-hist-h"><h4>History <span className="ob-count">{history.length}</span></h4>
       {history.length > 0 && <button type="button" className="btn btn-sm ob-danger ob-push" disabled={!!busy} onClick={() => { if (window.confirm(`Delete all ${history.length} finished or stopped sends and their log? This cannot be undone.`)) void act({ action: "clear-finished", purpose }, (j) => `Deleted ${j.deleted}${j.kept ? `; ${j.kept} kept because messages are still waiting` : ""}.`, "clear"); }}>Clear history</button>}</div>
     {!history.length ? <p className="ob-hint">No finished sends. Finished sends older than 30 days are removed automatically.</p> : <ul>{history.slice(0, 50).map((c) => <li key={c.id}>
       <div><b>{c.name}</b><span className="ob-hint">{describeWhen(c)} · {who(c)}</span></div>{tally(c)}
       <span className="status status-gray">{c.status === "completed" ? "done" : c.status}</span>
       {details(c)}
+      {c.channel === "whatsapp" && n(c.id, ["unknown"]) > 0 && <button type="button" className="btn btn-sm" disabled={!!busy} title="Messages the sender never confirmed" onClick={() => { if (window.confirm(`${n(c.id, ["unknown"])} message(s) of “${c.name}” were never confirmed by the sender. Messages with no send attempt on record go back to the queue; any with a recorded attempt are left alone (they may have gone out). Send again?`)) void act({ action: "resend-unconfirmed", id: c.id }, (j) => (j.requeued ? `${j.requeued} message(s) back in the queue.` : "Nothing to send again: the sender reported an attempt for each, so they may have gone out. Check WhatsApp on the phone."), "u" + c.id); }}>Send again</button>}
       {onEdit && <button type="button" className="btn btn-sm" onClick={() => onEdit(c, true)}>Copy</button>}
-      <button type="button" className="btn btn-sm ob-danger" disabled={busy === "d" + c.id} onClick={() => void act({ action: "delete-sends", ids: [c.id] }, (j) => (j.deleted ? "Deleted with its log." : "Kept: messages are still waiting (cancel them first)."), "d" + c.id)}>Delete</button></li>)}</ul>}
+      <button type="button" className="btn btn-sm ob-danger" disabled={!!busy} onClick={() => { if (window.confirm(`Delete “${c.name}” with its log? This cannot be undone.`)) void act({ action: "delete-sends", ids: [c.id] }, deleted, "d" + c.id); }}>Delete</button></li>)}</ul>}
     <NoteLine note={note}/>
   </section>;
 }

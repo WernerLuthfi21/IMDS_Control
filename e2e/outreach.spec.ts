@@ -431,3 +431,21 @@ test("Import a list from an Excel file", async ({ page }) => {
   await box.getByRole("button", { name: "Add 2 recipients" }).click();
   await expect(page.getByRole("list", { name: "Picked recipients" })).toContainText("rina@seals.example.invalid");
 });
+
+test("Attachments: a file dragged onto the drop zone is accepted (not blocked by the page's drop guard)", async ({ page }) => {
+  const be = stub(); await be.handle(page);
+  // Synthetic drags cannot set dropEffect: record the last value the page assigns (zone: "copy"; page guard: "none").
+  await page.addInitScript(() => { Object.defineProperty(DataTransfer.prototype, "dropEffect", { configurable: true, set(v: string) { (this as unknown as { __de: string }).__de = v; }, get() { return (this as unknown as { __de?: string }).__de || "none"; } }); });
+  await page.goto("/follow-up#custom/whatsapp/auto");
+  const zone = page.locator(".ob-drop[data-dropzone]").first();
+  await expect(zone).toBeVisible();
+  const effect = await zone.evaluate(async (el) => {
+    const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "photo.png", { type: "image/png" }));
+    el.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    const e = dt.dropEffect;
+    el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    return e;
+  });
+  expect(effect).toBe("copy");
+  await expect(page.getByRole("list", { name: "Attached files" })).toContainText("photo.png");
+});

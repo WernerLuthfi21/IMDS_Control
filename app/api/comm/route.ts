@@ -216,24 +216,31 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ ok: true, status: patch.status });
       }
       case "quick-send": return await quickSend(b, db, auth.userId, auth.role, auth.email);
-      case "cancel-send": case "delete-sends": case "clear-finished": {
-        // Cancel: stop + cancel everything still waiting. Delete / clear: remove sends and their log for good.
+      case "cancel-send": case "delete-sends": case "clear-finished": case "resend-unconfirmed": {
+        // Cancel: stop + cancel everything still waiting. Delete / clear: cancel what still waits, then remove the sends
+        // and their log for good (only a message leaving this very moment keeps its send until it is done).
         if (!["admin", "preparer", "reviewer"].includes(auth.role || "")) return bad("Admin, preparer or reviewer role is required.", 403);
         const admin = createAdminClient(); if (!admin) return bad("SUPABASE_SERVICE_ROLE_KEY is not set on the server.", 503);
-        const { cancelCampaign, deleteCampaigns } = await import("@/lib/comm/cleanup");
+        const { cancelCampaign, deleteCampaigns, resendUnconfirmed, sendingNow } = await import("@/lib/comm/cleanup");
         if (b.action === "cancel-send") { const n = await cancelCampaign(admin, String(b.id)); await audit(db, auth.userId, "SEND_CANCELLED", String(b.id), { cancelled: n }); return NextResponse.json({ cancelled: n }); }
+        if (b.action === "resend-unconfirmed") { const n = await resendUnconfirmed(admin, String(b.id)); await audit(db, auth.userId, "SEND_RESENT_UNCONFIRMED", String(b.id), { requeued: n }); return NextResponse.json({ requeued: n }); }
         let ids = Array.isArray(b.ids) ? (b.ids as unknown[]).map(String) : [];
         if (b.action === "clear-finished") {
           const { data } = await admin.from("comm_campaigns").select("id").eq("purpose", String(b.purpose || "")).in("status", ["completed", "stopped"]).limit(500);
           ids = (data || []).map((r) => String(r.id));
         }
-        // Never delete something that is still running or still has messages waiting.
-        const { data: busy } = await admin.from("comm_campaigns").select("id").in("id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]).in("status", ["active", "paused"]);
-        const { data: waiting } = await admin.from("comm_jobs").select("campaign_id").in("campaign_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]).in("status", ["queued", "claimed", "handed_off"]);
-        const keep = new Set([...(busy || []).map((r) => String(r.id)), ...(waiting || []).map((r) => String(r.campaign_id))]);
+        ids = ids.slice(0, 500);
+        let cancelled = 0;
+        const keep = await sendingNow(admin, ids);
+        if (b.action === "delete-sends") for (const id of ids) cancelled += await cancelCampaign(admin, id);
+        else {
+          // Clear history never touches a send that still has messages waiting.
+          const { data: waiting } = await admin.from("comm_jobs").select("campaign_id").in("campaign_id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]).in("status", ["queued", "claimed", "handed_off"]);
+          for (const r of waiting || []) keep.add(String(r.campaign_id));
+        }
         const n = await deleteCampaigns(admin, ids.filter((id) => !keep.has(id)));
-        await audit(db, auth.userId, "SENDS_DELETED", null, { deleted: n, kept: keep.size });
-        return NextResponse.json({ deleted: n, kept: keep.size });
+        await audit(db, auth.userId, "SENDS_DELETED", null, { deleted: n, kept: keep.size, cancelled });
+        return NextResponse.json({ deleted: n, kept: keep.size, cancelled });
       }
       case "relay-settings": {
         if (auth.role !== "admin") return bad("Only an admin can change the WhatsApp sender settings.", 403);
