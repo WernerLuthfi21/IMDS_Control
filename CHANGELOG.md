@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-01 · Follow-up: import a recipient list from Excel / CSV / pasted rows
+
+- Custom e-mail and WhatsApp have **Import list (Excel / CSV)**: drop an .xlsx / .csv / .txt or paste rows copied from Excel. The header row is found by itself (titles may sit below a banner), columns are recognised by title or content (supplier, name, position, e-mail, phone, extra columns become {fields}), and each can be changed.
+- Rows without an address are filled from the supplier database (PIC first, or all contacts of that supplier); exact supplier names win, ambiguous look-alikes are not guessed and are listed as "not found". A summary and preview come before **Add N recipients**. Nothing is uploaded or stored; the file stays in the browser.
+
 ## 2026-12-01 · WA Relay 2.3.0: fix 405 "Connection Failure" (no QR)
 
 - WhatsApp refuses new links from clients that announce themselves as a plain web client; the bot now announces the macOS desktop client (the installed Baileys file is patched once on start, no reinstall) and uses the newest known WhatsApp version instead of a possibly stale one.
