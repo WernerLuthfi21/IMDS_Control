@@ -1,7 +1,24 @@
 // Standard attachments ("file library", settings key attachment_library): files the team uploads once, for example
 // the IMDS Supplier Check Form template, and ticks per e-mail or per automation. They are attached exactly as
 // uploaded — never opened, filled in or changed by the app.
-export type LibraryFile = { id: string; name: string; contentType: string; size: number; base64: string; at: string; by: string; note?: string };
+export type LibraryFile = { id: string; name: string; contentType: string; size: number; base64: string; at: string; by: string; note?: string;
+  /** Executive summary only: the Tracker's model settings (in PDF, label, colour) used to redraw it live on the server. */ prefs?: Record<string, { pdf?: boolean; label?: string; color?: string; dash?: boolean }> };
+
+/** Model settings from the browser, kept small and plain. */
+export function cleanPrefs(v: unknown): LibraryFile["prefs"] {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out: NonNullable<LibraryFile["prefs"]> = {};
+  for (const [k, raw] of Object.entries(v as Record<string, unknown>).slice(0, 60)) {
+    if (!k || k.length > 40 || !raw || typeof raw !== "object") continue;
+    const o = raw as Record<string, unknown>, p: NonNullable<LibraryFile["prefs"]>[string] = {};
+    if (typeof o.pdf === "boolean") p.pdf = o.pdf;
+    if (typeof o.dash === "boolean") p.dash = o.dash;
+    if (typeof o.label === "string" && o.label.trim()) p.label = o.label.trim().slice(0, 40);
+    if (typeof o.color === "string" && /^#[\da-f]{6}$/i.test(o.color)) p.color = o.color;
+    if (Object.keys(p).length) out[k] = p;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 export type Library = { files: LibraryFile[] };
 
 export const LIBRARY_MAX_FILE = 3 * 1024 * 1024;
@@ -28,7 +45,7 @@ export function sanitizeLibrary(v: unknown): Library {
     const size = Math.floor((base64.length * 3) / 4) - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
     if (size > LIBRARY_MAX_FILE) continue;
     seen.add(id);
-    files.push({ id, name: safeName(o.name), contentType, size, base64, at: String(o.at ?? "").slice(0, 40), by: String(o.by ?? "").slice(0, 120), note: String(o.note ?? "").slice(0, 200) || undefined });
+    files.push({ id, name: safeName(o.name), contentType, size, base64, at: String(o.at ?? "").slice(0, 40), by: String(o.by ?? "").slice(0, 120), note: String(o.note ?? "").slice(0, 200) || undefined, ...(id === EXEC_SUMMARY_ID && cleanPrefs(o.prefs) ? { prefs: cleanPrefs(o.prefs) } : {}) });
   }
   return { files };
 }

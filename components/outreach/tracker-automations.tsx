@@ -100,7 +100,7 @@ export function TrackerAutomations({ config, canEdit, save, fixture, files, setF
           {([["mid", "Middle management"], ["top", "Top management"], ["dir", "Directors"], ["buyer", "PUD buyer"]] as const).map(([k, l]) => <label key={k}><input type="checkbox" checked={draft.cc[k]} onChange={(e) => patch({ cc: { ...draft.cc, [k]: e.target.checked } })}/> {l}</label>)}
           <label><input type="checkbox" checked={draft.fallbackMid} onChange={(e) => patch({ fallbackMid: e.target.checked })}/> No IMDS PIC e-mail → send to middle management</label>
         </div>
-        {draft.kind === "recap" ? <p className="ob-hint">Summary to all suppliers: the executive summary PDF made by the Tracker (Reports → Executive summary PDF).</p> :
+        {draft.kind === "recap" ? <p className="ob-hint">Summary to all suppliers: the executive summary PDF, drawn at sending time from the live master (same layout as Reports → Executive summary PDF).</p> :
           <div className="ob-checks ob-col"><b className="ob-sub">Files</b>
             <label><input type="checkbox" checked={draft.attachments.pdf} onChange={(e) => patch({ attachments: { ...draft.attachments, pdf: e.target.checked } })}/> PDF recap of the supplier’s parts</label>
             <label><input type="checkbox" checked={draft.attachments.xlsx} onChange={(e) => patch({ attachments: { ...draft.attachments, xlsx: e.target.checked } })}/> Excel list (supplier fills the plan date)</label>

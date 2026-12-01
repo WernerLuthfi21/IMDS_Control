@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-01 · Executive summary e-mail always carries today's numbers
+
+- The recap automation attached the last browser copy of the Executive summary PDF (e.g. made 30 Nov 00:25, sent 1 Dec), so the numbers were stale. The server now draws the PDF at sending time from the live shared master with the Tracker's own renderer (`executiveSummaryPdf`, Jakarta time) and the Tracker's model settings (which models are in the PDF, labels, colours — saved with the browser copy).
+- Fallback only when the live drawing cannot run: the browser copy, and never one older than a day (then the summary is skipped and the reminder says why).
+
 ## 2026-12-01 · Stuck WhatsApp sends can be cancelled, deleted and sent again
 
 - Messages handed off before bot 2.4 whose claim answer was lost (no attempt ever recorded, nothing for 3+ minutes) blocked Cancel / Delete ("kept because messages are still waiting"). Cancel now marks them "Not sent: the WhatsApp sender never confirmed it"; Delete is only held back by a message the sender confirmed it is sending right now.
