@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-01 · Stuck WhatsApp sends can be cancelled, deleted and sent again
+
+- Messages handed off before bot 2.4 whose claim answer was lost (no attempt ever recorded, nothing for 3+ minutes) blocked Cancel / Delete ("kept because messages are still waiting"). Cancel now marks them "Not sent: the WhatsApp sender never confirmed it"; Delete is only held back by a message the sender confirmed it is sending right now.
+- History shows **Cancel waiting** when a stopped send still has waiting messages, and **Send again** also re-queues those never-confirmed messages.
+
 ## 2026-12-01 · WhatsApp blast reliable: no stuck messages, photos as photos, drag & drop, cancel / delete work, max 60/day
 
 - Cause of "test sends, blast does not": the relay's claim answer carried the attachments inline (base64), over Vercel's answer limit, so the claim timed out (HTTP 504) after the message was already marked as handed off; it then sat as "waiting" and later "unknown", never sent. WA Relay 2.4.0 (protocol 2, self-updates): the claim carries only file names, the bot downloads files in ~2.5 MB chunks (`file`), and confirms right before pressing send (`sending`). A message picked up but not confirmed within 5 minutes goes back to the queue (`lib/comm/relay-queue.ts`); nothing is lost and nothing is sent twice. No schema change.
