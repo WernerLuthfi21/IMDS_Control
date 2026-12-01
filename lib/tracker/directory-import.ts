@@ -2,6 +2,7 @@ import {
   findEntry,
   nameKey,
   STRATA,
+  COMPANY_INFO,
   type DirEntry,
 } from "@/lib/followup/directory";
 import { trackerCell } from "./shared-master";
@@ -62,6 +63,17 @@ function supplierRows(sheets: Sheet[], sheet: Sheet, index: number) {
         specs["pic" + (i + 1) + "_" + k] = first + i * 4 + n;
       });
   specs.pic_extra = fields.findIndex((k) => k.includes("additional email"));
+  // Company details (not people), first matching column by position.
+  for (const [key, test] of [
+    ["hq", (k: string) => k.startsWith("head quarter company") || k.startsWith("headquarter company")],
+    ["hq_country", (k: string) => k.startsWith("headquarter location")],
+    ["region", (k: string) => k.startsWith("indonesia headquarter")],
+    ["plant1", (k: string) => k.startsWith("1st plant")],
+    ["plant2", (k: string) => k.startsWith("2nd plant")],
+    ["plant3", (k: string) => k.startsWith("3rd plant")],
+    ["addr", (k: string) => k.startsWith("correspond")],
+  ] as const)
+    specs[key] = fields.findIndex(test);
   const rows = sheet.rows
     .slice(index + 1)
     .filter((r) => r[fields.indexOf("company name")])
@@ -152,6 +164,7 @@ export function mergeDirectoryWorkbook(
     "pic_extra",
     "wa_added",
     "wa_members",
+    ...COMPANY_INFO.map(([k]) => k),
   ];
   for (const sheet of sheets) {
     const db = header(sheet.rows, databaseHeader);
