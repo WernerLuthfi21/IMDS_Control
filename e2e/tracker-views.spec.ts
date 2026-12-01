@@ -449,6 +449,7 @@ test("legacy Tracker: Follow-up is the same hub (one system), with the Tracker's
 for (const theme of ["light", "dark"] as const) test(`Tracker PDF settings (${theme}): team progress rule and model choice come from the server; changes are saved for the team`, async ({ page, context }) => {
   await serveLegacyFixture(context);
   await context.addInitScript(t => { localStorage.setItem("imds-theme", t); localStorage.setItem("imds-tracker-theme", t); }, theme);
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme }); // no mid-transition colours in the audit
   const puts: unknown[] = [];
   // The team's saved settings: count TMMIN Working too.
   await context.route("**/api/imds-master/pdf-settings", async route => {
@@ -461,6 +462,7 @@ for (const theme of ["light", "dark"] as const) test(`Tracker PDF settings (${th
   await page.goto("/imds-tracker#settings");
   const onlyAccepted = page.getByRole("button", { name: "Accepted only" });
   await expect(page.getByRole("button", { name: "Accepted + TMMIN Working" })).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(400);
   expect(await auditContrast(page)).toEqual([]);
   await onlyAccepted.click();
   await expect(onlyAccepted).toHaveAttribute("aria-pressed", "true");
